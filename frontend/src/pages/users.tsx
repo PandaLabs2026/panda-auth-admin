@@ -1,3 +1,4 @@
+import TenantTotpPolicy from "@/components/tenant-totp-policy"
 import { useAuthLeaveGuard } from "@/components/patterns/auth/context"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useSearchParams } from "react-router"
@@ -464,6 +465,7 @@ export default function UsersPage() {
 
   return (
     <div className="space-y-6">
+      <TenantTotpPolicy />
       <FilterToolbar
         searchPlaceholder={t("搜索（用户名 / 邮箱）")}
         selects={[

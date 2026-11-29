@@ -691,6 +691,13 @@ app.MapPost("/admin/api/mfa-grants", (HttpContext ctx, AdminApiProxy proxy) =>
 app.MapGet("/admin/api/mfa/capability", (HttpContext ctx, AdminApiProxy proxy)
     => proxy.ForwardAsync(PandaAuthAdminApi.Session, HttpMethod.Get));
 
+app.MapGet("/admin/api/tenant-totp-policy", (AdminApiProxy proxy)
+    => proxy.ForwardAsync(PandaAuthAdminApi.TenantTotpPolicy, HttpMethod.Get));
+
+app.MapPut("/admin/api/tenant-totp-policy", (HttpContext ctx, AdminApiProxy proxy)
+    => WithAntiforgeryAsync(ctx, async () => await proxy.ForwardAsync(
+        PandaAuthAdminApi.TenantTotpPolicy, HttpMethod.Put, await ReadJsonBodyAsync(ctx))));
+
 app.MapGet("/admin/api/users", (HttpContext ctx, AdminApiProxy proxy)
     => proxy.ForwardAsync(PandaAuthAdminApi.Users + ctx.Request.QueryString.Value, HttpMethod.Get));
 

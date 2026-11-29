@@ -321,5 +321,15 @@
   "账号设置": "Account settings",
   "页面不存在": "Page not found",
   "地址可能已变更或从未存在。": "The address may have changed or never existed.",
-  "回到首页": "Back to home"
+  "回到首页": "Back to home",
+  "普通用户两步验证": "Two-step verification for regular users",
+  "开启两步验证": "Enable two-step verification",
+  "关闭两步验证": "Disable two-step verification",
+  "确认开启": "Confirm enable",
+  "确认关闭": "Confirm disable",
+  "已开启。所有普通用户必须使用认证器登录。": "Enabled. All regular users must sign in with an authenticator.",
+  "已关闭。普通用户使用密码登录。": "Disabled. Regular users sign in with their password.",
+  "策略已由其他操作更新，请重新确认。": "The policy changed. Review the current setting and confirm again.",
+  "普通用户需要重新登录。未绑认证器的用户必须先完成绑定。": "Regular users will need to sign in again. Users without an authenticator must set one up first.",
+  "将撤销普通用户的验证器和恢复码，并要求重新登录。再次开启时需要重新绑定。": "This revokes regular users’ authenticators and recovery codes and requires them to sign in again. They will need to set up an authenticator if you enable it again."
 }
