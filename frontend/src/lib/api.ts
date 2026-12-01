@@ -142,15 +142,15 @@ export async function apiGetVersioned<T>(path: string): Promise<{ data: T; etag:
   return result
 }
 
-export async function apiSend<T>(method: "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown, ifMatch?: string): Promise<T> {
+export async function apiSend<T>(method: "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown, ifMatch?: string, beforeGrantReplay?: () => Promise<void>): Promise<T> {
   const epoch = adminAuthLifecycle.epoch()
   requireActive(epoch)
   const release = adminAuthLifecycle.protect("进行中的管理操作")
-  try { return await sendAdmitted<T>(method, path, epoch, body, ifMatch) }
+  try { return await sendAdmitted<T>(method, path, epoch, body, ifMatch, beforeGrantReplay) }
   finally { release() }
 }
 
-async function sendAdmitted<T>(method: "POST" | "PUT" | "PATCH" | "DELETE", path: string, epoch: number, body?: unknown, ifMatch?: string): Promise<T> {
+async function sendAdmitted<T>(method: "POST" | "PUT" | "PATCH" | "DELETE", path: string, epoch: number, body?: unknown, ifMatch?: string, beforeGrantReplay?: () => Promise<void>): Promise<T> {
   const token = await fetchAntiforgeryToken()
   try {
     return await rawSend<T>(method, path, body, token, epoch, undefined, ifMatch)
@@ -159,6 +159,8 @@ async function sendAdmitted<T>(method: "POST" | "PUT" | "PATCH" | "DELETE", path
     if (!(cause instanceof GrantRequiredSignal)) throw cause
     requireActive(epoch)
     const grantId = await beginGrantFlow(cause)
+    requireActive(epoch)
+    await beforeGrantReplay?.()
     return await rawSend<T>(method, path, body, token, epoch, grantId, ifMatch)
   }
 }

@@ -556,6 +556,8 @@ app.MapGet("/admin/api/session", async (HttpContext context, AdminApiProxy proxy
         ["nickname"] = context.User.FindFirst(PandaAuthClaims.Nickname)?.Value,
         ["roles"] = context.User.FindAll(Claims.Role).Select(claim => claim.Value).ToArray(),
         ["portalHomeUrl"] = portalHomeUrl,
+        ["canAssignOasisOperator"] = AdminSessionIdentity.CanAssignOasisOperator(
+            issuer, context.Request.Host.Host, subject, app.Configuration["Auth:OasisAdminOperatorSubject"]),
     };
     if (displayName.ValueKind != System.Text.Json.JsonValueKind.Undefined) response["displayName"] = displayName;
     return Results.Ok(response);

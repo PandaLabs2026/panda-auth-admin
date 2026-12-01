@@ -46,6 +46,10 @@ npm run dev
 
 依赖更新运行 `npm run deps:install`，提交 `frontend/pnpm-lock.yaml`。安装前执行容量预检。
 
+## 平台账号的 Oasis 管理访问
+
+在平台 PandaAuth Admin 配置 `Auth__OasisAdminOperatorSubject` 为指定管理员在平台发行方的 `sub`。留空时隐藏操作入口。该管理员可在自己的用户详情中点击「授予 Oasis 管理员访问权限」，确认并完成操作级 MFA 后添加 `oasis-admin-operator`。角色变更会吊销账号令牌，需要重新登录。租户域名不展示此入口。
+
 ## Roadmap 与治理
 
 产品级路线图、发行门禁和社区/商业边界在正式公开发行前仍由维护者治理；本 README 只描述可独立复现的 admin 构建边界。

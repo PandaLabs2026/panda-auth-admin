@@ -48,6 +48,10 @@ npm run dev
 
 The frontend uses port 5171 and proxies APIs to 9006. Full backend login is not implemented; rendering a page is not integration acceptance.
 
+## Oasis Admin access for the platform account
+
+Set `Auth__OasisAdminOperatorSubject` on platform PandaAuth Admin to the designated administrator’s platform subject ID. Leaving it empty hides the action. The administrator can open their own account details, select **Grant Oasis Admin access**, and complete the operation-specific MFA challenge to add `oasis-admin-operator`. The role change revokes the account’s tokens and requires signing in again. The action is hidden on tenant hosts.
+
 ## Roadmap and governance
 
 Product roadmap, release gates and community/commercial boundaries remain maintainer-governed until a formal public release. This README documents only the independently reproducible admin build boundary.

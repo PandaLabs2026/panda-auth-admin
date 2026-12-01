@@ -55,6 +55,12 @@ internal static class AdminSessionIdentity
         return (identity, roles.Any(role => string.Equals(role.Value, PandaAuthRoles.Admin, StringComparison.Ordinal)));
     }
 
+    internal static bool CanAssignOasisOperator(Uri issuer, string host, string subject, string? configuredSubject)
+        => issuer.AbsoluteUri == CloudConfigScopes.Issuer
+            && string.Equals(host, issuer.Host, StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(configuredSubject)
+            && string.Equals(subject, configuredSubject, StringComparison.Ordinal);
+
     private static void AddIfPresent(ClaimsIdentity target, ClaimsPrincipal source, string claimType)
     {
         var value = source.GetClaim(claimType);

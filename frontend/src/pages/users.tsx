@@ -45,8 +45,8 @@ import { notify } from "@/lib/notify"
 import { useI18n } from "@/lib/i18n"
 import { useOneTimeValue } from "@/hooks/use-one-time-value"
 
-/** 与 share 的 PandaAuthUser.AdminRole 对应；当前产品只有这一个角色，UI 做成开关语义。 */
 const ADMIN_ROLE = "admin"
+const OASIS_OPERATOR_ROLE = "oasis-admin-operator"
 
 /** 建号表单草稿：初始密码留空 = 服务端生成（明文仅返回一次）。 */
 type CreateDraft = {
@@ -413,6 +413,33 @@ export default function UsersPage() {
     }
   }
 
+  async function confirmAssignOasisOperator(user: UserDetail) {
+    const path = `/admin/api/users/${encodeURIComponent(user.id)}`
+    const readRoles = async () => {
+      const current = await apiGet<UserDetail>(path)
+      if (!me?.canAssignOasisOperator || current.id !== me.subject || current.id !== user.id ||
+          current.status !== 0 || !current.roles.includes(ADMIN_ROLE)) {
+        throw new Error(t("账号或角色已变化，请重新确认。"))
+      }
+      return current.roles
+    }
+    try {
+      const original = await readRoles()
+      if (!original.includes(OASIS_OPERATOR_ROLE)) {
+        const verifyRoles = async () => {
+          const latest = await readRoles()
+          if (latest.length !== original.length || !latest.every(role => original.includes(role))) {
+            throw new Error(t("账号或角色已变化，请重新确认。"))
+          }
+        }
+        await apiSend<UserDetail>("PUT", `${path}/roles`, { roles: [...original, OASIS_OPERATOR_ROLE] }, undefined, verifyRoles)
+      }
+      await refreshAfterMutation(user.id)
+    } catch (cause) {
+      throw toUserMessage(cause)
+    }
+  }
+
   async function confirmUnlock(user: UserDetail) {
     try {
       await apiSend<UserDetail>("POST", `/admin/api/users/${user.id}/unlock`, {})
@@ -742,6 +769,17 @@ export default function UsersPage() {
                 ))
               ) : (
                 <span>{t("无角色")}</span>
+              )}
+              {me?.canAssignOasisOperator && detail.id === me.subject && detail.status === 0 &&
+                detail.roles.includes(ADMIN_ROLE) && !detail.roles.includes(OASIS_OPERATOR_ROLE) && (
+                <ConfirmAction
+                  trigger={<Button variant="outline" size="sm">{t("授予 Oasis 管理员访问权限")}</Button>}
+                  title={t("为 {name} 添加 Oasis 操作员角色？", { name: detail.userName })}
+                  description={t("确认后需要完成身份验证。角色变更将吊销此账号的全部令牌。")}
+                  confirmLabel={t("授予 Oasis 管理员访问权限")}
+                  successMessage={t("角色已更新")}
+                  onConfirm={() => confirmAssignOasisOperator(detail)}
+                />
               )}
               {/* 自降级被 server 硬门禁拒绝；已注销（终态）账号拒绝一切变更——两种情况都不展示按钮。 */}
               {detail.status !== 2 && !(detail.id === me?.subject && detail.roles.includes(ADMIN_ROLE)) && (

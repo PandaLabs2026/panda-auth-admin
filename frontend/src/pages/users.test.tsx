@@ -1,5 +1,6 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { currentGrant, resolveGrant } from "@/lib/grant-flow"
 import { Providers } from "@/test/utils"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -101,6 +102,62 @@ describe("UsersPage revoke tokens", () => {
       expect(fetchMock.mock.calls.some(([p]) => p === "/admin/api/users/u-1/revoke-tokens")).toBe(true),
     )
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument())
+  })
+})
+
+describe("Oasis operator assignment", () => {
+  const label = "授予 Oasis 管理员访问权限"
+  function setup(subject = "u-1", eligible = true) {
+    let roles = ["admin"]
+    const writes: RequestInit[] = []
+    vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
+      const user = { ...detail("u-1", "alice"), roles }
+      if (path === "/admin/api/session") return json({ subject, name: null, email: null, nickname: null,
+        roles: ["admin"], portalHomeUrl: null, canAssignOasisOperator: eligible })
+      if (path.startsWith("/admin/api/users?")) return json(list)
+      if (path === "/admin/api/users/u-1") return json(user)
+      if (path.endsWith("/claims") || path.endsWith("/sessions")) return json([])
+      if (path.endsWith("/antiforgery")) return json({ token: "csrf-token" })
+      if (path === "/admin/api/users/u-1/roles" && init?.method === "PUT") {
+        writes.push(init)
+        if (!new Headers(init.headers).has("X-Panda-Mfa-Grant")) {
+          return new Response(JSON.stringify({ operation: "user.update_roles", targetId: subject }), {
+            status: 403, headers: { "X-Panda-Mfa-Grant-Required": "true" },
+          })
+        }
+        roles = JSON.parse(String(init.body)).roles
+        return json({ ...user, roles })
+      }
+      throw new Error("unexpected request: " + path)
+    }))
+    render(<Providers session="fetch" initialEntries={["/?user=u-1"]}><UsersPage /></Providers>)
+    return { writes, addRole: (role: string) => { roles = [...roles, role] } }
+  }
+
+  it.each([["u-2", true], ["u-1", false]])("hides the action for subject %s with eligibility %s", async (subject, eligible) => {
+    setup(subject, eligible)
+    await screen.findByText("账号详情 · alice")
+    expect(screen.queryByRole("button", { name: label })).not.toBeInTheDocument()
+  })
+
+  it.each([false, true])("preserves roles across the MFA prompt (concurrent edit %s)", async changed => {
+    const { writes, addRole } = setup()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: label }))
+    addRole("support")
+    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: label }))
+    await waitFor(() => expect(currentGrant()?.targetId).toBe("u-1"))
+    expect(JSON.parse(String(writes[0].body)).roles).toEqual(["admin", "support", "oasis-admin-operator"])
+    if (changed) addRole("auditor")
+    act(() => resolveGrant("test-grant"))
+    if (changed) {
+      await screen.findByText("账号或角色已变化，请重新确认。")
+      expect(writes).toHaveLength(1)
+    } else {
+      await screen.findByText("oasis-admin-operator")
+      expect(writes).toHaveLength(2)
+      expect(screen.queryByRole("button", { name: label })).not.toBeInTheDocument()
+    }
   })
 })
 
