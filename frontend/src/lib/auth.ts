@@ -26,6 +26,7 @@ export interface Session {
   /** BFF 原始会话字段透传（应用扩展）：subject 供页面自检（防自我误操作），portalHomeUrl 供返回门户。 */
   subject?: string
   nickname?: string | null
+  canAssignOasisOperator?: boolean
   portalHomeUrl?: string | null
 }
 
@@ -37,6 +38,7 @@ type BffSession = {
   displayName?: string | null
   nickname: string | null
   roles: string[]
+  canAssignOasisOperator?: boolean
   portalHomeUrl: string | null
 }
 
@@ -53,6 +55,7 @@ function toSession(raw: BffSession): Session {
     accountEntryUrl: "/me",
     subject: raw.subject,
     nickname: raw.nickname,
+    canAssignOasisOperator: raw.canAssignOasisOperator === true,
     portalHomeUrl: raw.portalHomeUrl,
   }
 }

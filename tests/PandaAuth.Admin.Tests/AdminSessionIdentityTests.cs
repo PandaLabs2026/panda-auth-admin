@@ -14,6 +14,19 @@ namespace PandaAuth.Admin.Tests;
 /// </remarks>
 public class AdminSessionIdentityTests
 {
+    [Theory]
+    [InlineData("https://auth.pandacloud.cc/", "auth.pandacloud.cc", "operator", "operator", true)]
+    [InlineData("https://auth.pandacloud.cc/", "t0000-auth.s001.pandacloud.cc", "operator", "operator", false)]
+    [InlineData("https://t0000-auth.s001.pandacloud.cc/", "auth.pandacloud.cc", "operator", "operator", false)]
+    [InlineData("https://auth.pandacloud.cc/", "auth.pandacloud.cc", "other", "operator", false)]
+    [InlineData("https://auth.pandacloud.cc/", "auth.pandacloud.cc", "", null, false)]
+    public void OasisOperatorEntryRequiresPlatformAndDesignatedSubject(
+        string issuer, string host, string subject, string? configuredSubject, bool expected)
+    {
+        Assert.Equal(expected, AdminSessionIdentity.CanAssignOasisOperator(
+            new Uri(issuer), host, subject, configuredSubject));
+    }
+
     private static ClaimsPrincipal OidcPrincipal(params Claim[] claims) =>
         new(new ClaimsIdentity(claims, "OpenIddictClient"));
 
