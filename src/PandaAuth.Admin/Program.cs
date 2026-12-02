@@ -793,6 +793,9 @@ app.MapGet("/admin/api/application-roles", (HttpContext ctx, AdminApiProxy proxy
 app.MapPost("/admin/api/application-roles", (HttpContext ctx, AdminApiProxy proxy)
     => WithAntiforgeryAsync(ctx, async () => await proxy.ForwardAsync(PandaAuthAdminApi.ApplicationRoles, HttpMethod.Post, await ReadJsonBodyAsync(ctx))));
 
+app.MapPut("/admin/api/application-roles", (HttpContext ctx, AdminApiProxy proxy)
+    => WithAntiforgeryAsync(ctx, async () => await proxy.ForwardAsync(PandaAuthAdminApi.ApplicationRoles, HttpMethod.Put, await ReadJsonBodyAsync(ctx))));
+
 app.MapDelete("/admin/api/application-roles", (HttpContext ctx, AdminApiProxy proxy)
     => WithAntiforgeryAsync(ctx, async () => await proxy.ForwardAsync(PandaAuthAdminApi.ApplicationRoles, HttpMethod.Delete, await ReadJsonBodyAsync(ctx))));
 

@@ -109,6 +109,26 @@ public class ApplicationAccessTests
         Assert.DoesNotContain("<script>", html);
         var csrf = Regex.Match(html, """name="__RequestVerificationToken" value="([^"]+)" """.TrimEnd()).Groups[1].Value;
         Assert.NotEmpty(csrf);
+        Assert.Contains("/app-access/create-role?applicationKey=reports", html);
+        var roleDefinition = new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = csrf, ["roleKey"] = "reviewer", ["displayName"] = " Reviewer ",
+            ["description"] = " Reviews reports ", ["totpCode"] = "012345", ["currentPassword"] = "fixture-password",
+        };
+        using var created = await SubmitAsync(client, "create-role", roleDefinition);
+        Assert.Equal(HttpStatusCode.Redirect, created.StatusCode);
+        using var rolePage = await client.GetAsync(created.Headers.Location);
+        Assert.Contains("Reviews reports", await rolePage.Content.ReadAsStringAsync());
+        roleDefinition["displayName"] = "Report reviewer";
+        roleDefinition["description"] = "";
+        using var edited = await SubmitAsync(client, "edit-role", roleDefinition);
+        Assert.Equal(HttpStatusCode.Redirect, edited.StatusCode);
+        Assert.Equal("Report reviewer", fixture.Definition?.DisplayName);
+        Assert.Null(fixture.Definition?.Description);
+        roleDefinition["roleKey"] = "owner";
+        using var protectedEdit = await SubmitAsync(client, "edit-role", roleDefinition);
+        Assert.Equal(HttpStatusCode.BadRequest, protectedEdit.StatusCode);
+        Assert.Equal(2, fixture.DefinitionWrites);
         using var noProof = await SubmitAsync(client, "account", new() { ["account"] = "a+b@example.test" });
         Assert.Equal(HttpStatusCode.BadRequest, noProof.StatusCode);
         Assert.Equal(0, fixture.AccountRequests);
@@ -243,6 +263,8 @@ public class ApplicationAccessTests
         public SymmetricSecurityKey SigningKey { get; } = new(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
         public string Nonce { get; set; } = "";
         public bool Revoked { get; set; }
+        public ApplicationDelegationRoleDefinition? Definition { get; set; }
+        public int DefinitionWrites { get; set; }
         public int TokenRequests { get; set; }
         public int AccountRequests { get; set; }
         public List<string> GrantSteps { get; } = [];
@@ -278,18 +300,48 @@ public class ApplicationAccessTests
                     var key = QueryHelpers.ParseQuery(uri.Query)["applicationKey"];
                     if (key != "reports" || fixture.Revoked) return new(HttpStatusCode.Forbidden);
                     return Json(new ApplicationDelegationSession("reports", "<script>Reports</script>", "https://reports.example.test/admin",
-                        "enabled", [new ApplicationDelegationRole("viewer", "Viewer")]));
+                        "enabled", [new ApplicationDelegationRole("viewer", "Viewer")])
+                    {
+                        OrdinaryRoles = fixture.Definition is { } role ? [role] : [],
+                    });
                 case PandaAuthApplicationDelegationApi.Account:
                     fixture.AccountRequests++;
                     Assert.Equal("a+b@example.test", QueryHelpers.ParseQuery(uri.Query)["query"]);
                     return Json(new ApplicationDelegationAccount("fixture-user", "person", true, []));
                 case PandaAuthApplicationDelegationApi.MfaGrants:
-                    fixture.GrantSteps.Add("issue");
                     var issue = await request.Content!.ReadFromJsonAsync<System.Text.Json.JsonElement>(cancellationToken);
                     Assert.Equal("012345", issue.GetProperty("totpCode").GetString());
                     Assert.Equal("fixture-password", issue.GetProperty("currentPassword").GetString());
+                    if (issue.GetProperty("operation").GetString() != PandaAuthApplicationDelegationApi.RoleGrantOperation)
+                    {
+                        Assert.Equal("reviewer", issue.GetProperty("parameters").GetProperty("roleKey").GetString());
+                        return Json(new { grantId = fixture.Grant });
+                    }
+                    fixture.GrantSteps.Add("issue");
                     Assert.Equal("fixture-user", issue.GetProperty("parameters").GetProperty("subject").GetString());
                     return Json(new { grantId = fixture.Grant });
+                case PandaAuthApplicationDelegationApi.RoleDefinitions:
+                    var definition = (await request.Content!.ReadFromJsonAsync<ApplicationDelegationRoleDefinitionRequest>(cancellationToken))!;
+                    var create = request.Method == HttpMethod.Post;
+                    Assert.Equal("reports", definition.ApplicationKey);
+                    Assert.Equal("reviewer", definition.RoleKey);
+                    Assert.Equal(create ? "Reviewer" : "Report reviewer", definition.DisplayName);
+                    Assert.Equal(create ? "Reviews reports" : null, definition.Description);
+                    if (request.Headers.TryGetValues("X-Panda-Mfa-Grant", out var definitionProof))
+                    {
+                        Assert.Equal(fixture.Grant.ToString(), Assert.Single(definitionProof));
+                        fixture.DefinitionWrites++;
+                        fixture.Definition = new(definition.RoleKey!, definition.DisplayName!, definition.Description, false);
+                        return new(create ? HttpStatusCode.Created : HttpStatusCode.NoContent);
+                    }
+                    var definitionChallenge = Json(new
+                    {
+                        operation = create ? PandaAuthApplicationDelegationApi.CreateRoleOperation : PandaAuthApplicationDelegationApi.EditRoleOperation,
+                        targetId = "reports",
+                        parameters = new { definition.RoleKey, definition.DisplayName, definition.Description },
+                    }, HttpStatusCode.Forbidden);
+                    definitionChallenge.Headers.Add("X-Panda-Mfa-Grant-Required", "true");
+                    return definitionChallenge;
                 case PandaAuthApplicationDelegationApi.RoleGrants:
                     Assert.Equal(HttpMethod.Put, request.Method);
                     var change = await request.Content!.ReadFromJsonAsync<AdminSetApplicationRoleGrantRequest>(cancellationToken);

@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label"
 import { apiGet, apiSend, serverError } from "@/lib/api"
 import { useI18n } from "@/lib/i18n"
 
-type Role = { roleKey: string; displayName: string; protected: boolean; resources: string[] }
+type Role = { roleKey: string; displayName: string; protected: boolean; resources: string[]; description?: string | null }
 const endpoint = "/admin/api/application-roles"
 const delegationEndpoint = "/admin/api/application-role-delegations"
 const emptyRole: Role = { roleKey: "", displayName: "", protected: false, resources: [] }
@@ -50,6 +50,7 @@ export default function ApplicationRoles({ applicationKey, displayName }: { appl
   useAuthLeaveGuard(busy || Boolean(draft.roleKey || draft.displayName || draft.protected || draft.resources.length), "未保存的应用角色")
   const resources = bindings.data?.filter(binding => binding.kind === "resource") ?? []
   const selectedAdministrator = administrators.data?.find(administrator => administrator.subject === subject)
+  const configuredRoles = roles.data?.filter(role => role.resources.length > 0) ?? []
   const delegatedKeys = delegations.data
   const queryError = roles.error ?? bindings.error ?? administrators.error ?? delegations.error
 
@@ -59,7 +60,7 @@ export default function ApplicationRoles({ applicationKey, displayName }: { appl
     try {
       await apiSend(method, path, { applicationKey, ...body })
       if (method === "POST") setDraft(emptyRole)
-      if (method !== "PUT") await client.invalidateQueries({ queryKey: rolesKey })
+      if (path === endpoint) await client.invalidateQueries({ queryKey: rolesKey })
       if (method !== "POST") await client.invalidateQueries({ queryKey: ["application-role-delegations", applicationKey] })
     } catch (cause) {
       throw new Error(serverError(cause))
@@ -72,6 +73,16 @@ export default function ApplicationRoles({ applicationKey, displayName }: { appl
     event.preventDefault()
     void change("POST", endpoint, { ...draft, roleKey: draft.roleKey.trim(), displayName: draft.displayName.trim() })
       .catch(cause => setError(serverError(cause)))
+  }
+
+  function configureResources(event: FormEvent<HTMLFormElement>, roleKey: string) {
+    event.preventDefault()
+    const selected = new FormData(event.currentTarget).getAll("resource")
+    if (selected.length === 0) {
+      setError(t("请选择至少一个适用 API 资源。"))
+      return
+    }
+    void change("PUT", endpoint, { roleKey, resources: selected }).catch(cause => setError(serverError(cause)))
   }
 
   return (
@@ -88,7 +99,25 @@ export default function ApplicationRoles({ applicationKey, displayName }: { appl
                 <div>{role.displayName} <span className="font-mono text-muted-foreground">{role.roleKey}</span>
                   {role.protected && <span className="ml-2 text-muted-foreground">{t("受保护角色")}</span>}
                 </div>
-                <p className="text-sm text-muted-foreground">{role.resources.join(", ")}</p>
+                {role.description && <p className="text-sm">{role.description}</p>}
+                <p className="text-sm text-muted-foreground">{role.resources.length > 0 ? role.resources.join(", ") : t("待配置 API 资源")}</p>
+                {role.resources.length === 0 && resources.length > 0 && (
+                  <details className="mt-2">
+                    <summary>{t("配置适用资源")}</summary>
+                    <form onSubmit={event => configureResources(event, role.roleKey)}>
+                      <fieldset disabled={busy} className="space-y-2 pt-1">
+                        <legend className="sr-only">{t("适用 API 资源")}</legend>
+                        {resources.map(({ identifier }) => (
+                          <label key={identifier} className="flex items-center gap-2 break-all">
+                            <input name="resource" type="checkbox" value={identifier} />
+                            {identifier}
+                          </label>
+                        ))}
+                        <Button type="submit" size="sm">{t("保存适用资源")}</Button>
+                      </fieldset>
+                    </form>
+                  </details>
+                )}
               </div>
               <ConfirmAction
                 trigger={<Button size="sm" variant="outline">{t("删除角色")}</Button>}
@@ -147,7 +176,7 @@ export default function ApplicationRoles({ applicationKey, displayName }: { appl
             {administrators.data.map(admin => <option key={admin.subject} value={admin.subject}>{admin.userName}</option>)}
           </select>
           {subject && delegations.isPending && <p role="status">{t("正在加载…")}</p>}
-          {delegatedKeys && roles.data?.filter(role => !role.protected).map(role => {
+          {delegatedKeys && configuredRoles.filter(role => !role.protected).map(role => {
             const allowed = delegatedKeys.includes(role.roleKey)
             return (
               <div key={role.roleKey} className="flex flex-wrap items-center justify-between gap-2">
@@ -163,7 +192,7 @@ export default function ApplicationRoles({ applicationKey, displayName }: { appl
           })}
         </div>
       )}
-      {roles.data && roles.data.length > 0 && <ApplicationRoleGrants applicationKey={applicationKey} roles={roles.data} />}
+      {configuredRoles.length > 0 && <ApplicationRoleGrants applicationKey={applicationKey} roles={configuredRoles} />}
       {error && <p role="alert" className="text-destructive">{error}</p>}
     </section>
   )

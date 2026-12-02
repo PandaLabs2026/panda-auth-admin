@@ -39,6 +39,21 @@ internal static class ApplicationAccessPage
             body.Append("<p>应用已停用。可以查看权限，角色变更已暂停。</p>");
         }
 
+        if (application.OrdinaryRoles is { } ordinaryRoles)
+        {
+            body.Append("<h2>普通角色</h2>");
+            if (ordinaryRoles.Count == 0) body.Append("<p>尚未定义普通角色。</p>");
+            foreach (var role in ordinaryRoles)
+            {
+                body.Append($"""<details><summary>{Encode(role.DisplayName)} <code>{Encode(role.RoleKey)}</code>{(role.ResourcesConfigured ? "" : " · 待配置 API 资源")}</summary>""");
+                if (role.Description is not null) body.Append($"<p>{Encode(role.Description)}</p>");
+                if (application.Status != "disabled") body.Append(DefinitionForm(key, formToken, role));
+                body.Append("</details>");
+            }
+            if (application.Status != "disabled")
+                body.Append("<details><summary>创建普通角色</summary>" + DefinitionForm(key, formToken) + "</details>");
+        }
+
         body.Append($"""
             <h2>可授予的角色</h2>
             {RoleList(application.Roles)}
@@ -72,14 +87,35 @@ internal static class ApplicationAccessPage
         roles.Count == 0 ? "<p>当前没有可授予的角色。</p>" :
             "<ul>" + string.Concat(roles.Select(role => $"<li>{Encode(role.DisplayName)} <code>{Encode(role.RoleKey)}</code></li>")) + "</ul>";
 
+    private static string DefinitionForm(string key, AntiforgeryTokenSet token, ApplicationDelegationRoleDefinition? role = null)
+    {
+        var roleKey = role is null
+            ? """<label>角色标识 <input name="roleKey" required maxlength="63" pattern="[a-z][a-z0-9]*(?:-[a-z0-9]+)*"></label>"""
+            : $"""<input type="hidden" name="roleKey" value="{Encode(role.RoleKey)}">""";
+        return $"""
+            <form method="post" action="{Action(role is null ? "create-role" : "edit-role", key)}">
+                {ProofField(token)}
+                {roleKey}
+                <label>角色名称 <input name="displayName" required maxlength="100" value="{Encode(role?.DisplayName ?? "")}"></label>
+                <label>角色说明 <input name="description" maxlength="300" value="{Encode(role?.Description ?? "")}"></label>
+                {MfaFields}
+                <button type="submit">{(role is null ? "创建角色草稿" : "保存角色信息")}</button>
+            </form>
+            """;
+    }
+
+    private const string MfaFields = """
+        <label>当前密码 <input name="currentPassword" type="password" autocomplete="current-password" required maxlength="1024"></label>
+        <label>验证码 <input name="totpCode" inputmode="numeric" autocomplete="one-time-code" required pattern="[0-9][0-9][0-9][0-9][0-9][0-9]" maxlength="6"></label>
+        """;
+
     private static string RoleForm(string key, string subject, string roleKey, bool granted, AntiforgeryTokenSet token) => $"""
         <form method="post" action="{Action("grant", key)}">
             {ProofField(token)}
             <input type="hidden" name="subject" value="{Encode(subject)}">
             <input type="hidden" name="roleKey" value="{Encode(roleKey)}">
             <input type="hidden" name="granted" value="{(granted ? "true" : "false")}">
-            <label>当前密码 <input name="currentPassword" type="password" autocomplete="current-password" required maxlength="1024"></label>
-            <label>验证码 <input name="totpCode" inputmode="numeric" autocomplete="one-time-code" required pattern="[0-9][0-9][0-9][0-9][0-9][0-9]" maxlength="6"></label>
+            {MfaFields}
             <button type="submit">{(granted ? "授予角色" : "撤销角色")}</button>
         </form>
         """;

@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react"
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, expect, it, vi } from "vitest"
 
@@ -195,6 +195,39 @@ it("creates an application role for a bound resource and delegates it to a selec
   await user.selectOptions(screen.getByLabelText("应用管理员"), "user-123")
   await user.click(await screen.findByRole("button", { name: "允许授予 Reviewer" }))
   expect(await screen.findByRole("button", { name: "取消授予 Reviewer" })).toBeInTheDocument()
+})
+
+it("configures resources for a delegated draft before showing its delegation control", async () => {
+  const application = { key: "reporting", displayName: "Reporting", adminUrl: "https://reports.example/admin", status: "draft" }
+  const draft = { roleKey: "reviewer", displayName: "Reviewer", protected: false, resources: [] as string[], description: "Reviews reports" }
+  const response = (body: unknown) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } })
+  vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === "/admin/api/antiforgery") return response({ token: "fixture-csrf" })
+    if (path.startsWith("/admin/api/applications?")) return response({ items: [application], total: 1, page: 1, pageSize: 20 })
+    if (path === "/admin/api/application-bindings?applicationKey=reporting") return response([{ kind: "resource", identifier: "reports-api" }])
+    if (path === "/admin/api/application-administrators?applicationKey=reporting")
+      return response([{ subject: "user-123", userName: "operator", eligible: true }])
+    if (path === "/admin/api/application-roles?applicationKey=reporting") return response([draft])
+    if (path === "/admin/api/application-role-delegations?applicationKey=reporting&subject=user-123") return response([])
+    if (path === "/admin/api/application-roles" && init?.method === "PUT") {
+      expect(JSON.parse(String(init.body))).toEqual({ applicationKey: "reporting", roleKey: "reviewer", resources: ["reports-api"] })
+      draft.resources = ["reports-api"]
+      return new Response(null, { status: 204 })
+    }
+    throw new Error(`unexpected request: ${path}`)
+  }))
+  render(<Providers><ApplicationsPage /></Providers>)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "应用角色" }))
+  expect(await screen.findByText("Reviews reports")).toBeInTheDocument()
+  await user.selectOptions(await screen.findByLabelText("应用管理员"), "user-123")
+  expect(screen.queryByRole("button", { name: "允许授予 Reviewer" })).toBeNull()
+  const setup = screen.getByText("配置适用资源")
+  await user.click(setup)
+  const form = within(setup.closest("details")!)
+  await user.click(form.getByRole("checkbox", { name: "reports-api" }))
+  await user.click(form.getByRole("button", { name: "保存适用资源" }))
+  expect(await screen.findByRole("button", { name: "允许授予 Reviewer" })).toBeInTheDocument()
 })
 
 it("assigns and revokes an application role for the selected account", async () => {

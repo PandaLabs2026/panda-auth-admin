@@ -201,6 +201,7 @@ public class RouteGuardTests
     [InlineData("/admin/api/application-bindings", PandaAuthAdminApi.ApplicationBindings, "?applicationKey=reporting", "POST")]
     [InlineData("/admin/api/application-administrators", PandaAuthAdminApi.ApplicationAdministrators, "?applicationKey=reporting", "POST")]
     [InlineData("/admin/api/application-roles", PandaAuthAdminApi.ApplicationRoles, "?applicationKey=reporting", "POST")]
+    [InlineData("/admin/api/application-roles", PandaAuthAdminApi.ApplicationRoles, "?applicationKey=reporting", "PUT")]
     [InlineData("/admin/api/application-role-grants", PandaAuthAdminApi.ApplicationRoleGrants,
         "?applicationKey=reporting&subject=operator", "PUT")]
     public async Task ApplicationManagement_ListsThroughAdminProxy_AndRequiresAntiforgeryForWrites(

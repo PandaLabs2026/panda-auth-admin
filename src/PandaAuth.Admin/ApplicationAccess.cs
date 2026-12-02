@@ -130,7 +130,7 @@ internal static partial class ApplicationAccess
 
     private static async Task<IResult> RenderAsync(HttpContext context, string? applicationKey, string? action)
     {
-        if (action is not (null or "account" or "grant" or "logout")) return Results.NotFound();
+        if (action is not (null or "account" or "grant" or "create-role" or "edit-role" or "logout")) return Results.NotFound();
         if (action is not "logout" && !IsKey(applicationKey))
             return action is null
                 ? ApplicationAccessPage.Message("应用授权", "请从应用的 Admin 入口打开授权链接。")
@@ -222,28 +222,61 @@ internal static partial class ApplicationAccess
                 actor: context.User.FindFirstValue(ClaimTypes.NameIdentifier));
         }
 
-        var subject = form["subject"].ToString();
-        var roleKey = form["roleKey"].ToString();
-        var granted = form["granted"].ToString();
         var totpCode = form["totpCode"].ToString();
         var password = form["currentPassword"].ToString();
+        if (totpCode.Length != 6 || !totpCode.All(char.IsAsciiDigit) || password.Length is < 1 or > 1024)
+            return Results.BadRequest();
+
+        var roleKey = form["roleKey"].ToString();
+        if (action is "create-role" or "edit-role")
+        {
+            var create = action == "create-role";
+            var name = form["displayName"].ToString().Trim();
+            var description = form["description"].ToString().Trim();
+            if (!IsKey(roleKey) || name.Length is < 1 or > 100 || name.Any(char.IsControl)
+                || description.Length > 300 || description.Any(char.IsControl)
+                || application.OrdinaryRoles is null || application.Status == "disabled"
+                || (!create && !application.OrdinaryRoles.Any(role => role.RoleKey == roleKey)))
+                return Results.BadRequest();
+
+            var note = description.Length == 0 ? null : description;
+            var definition = new ApplicationDelegationRoleDefinitionRequest(applicationKey, roleKey, name, note);
+            var definitionAction = new ProtectedAction(create ? HttpMethod.Post : HttpMethod.Patch,
+                PandaAuthApplicationDelegationApi.RoleDefinitions, definition,
+                create ? PandaAuthApplicationDelegationApi.CreateRoleOperation : PandaAuthApplicationDelegationApi.EditRoleOperation,
+                new() { ["roleKey"] = roleKey, ["displayName"] = name, ["description"] = note },
+                create ? HttpStatusCode.Created : HttpStatusCode.NoContent);
+            return await ApplyWithProofAsync(client, context, accessToken, application.ApplicationKey,
+                definitionAction, totpCode, password) ?? Results.Redirect(PageUrl(application.ApplicationKey));
+        }
+
+        var subject = form["subject"].ToString();
+        var granted = form["granted"].ToString();
         if (subject.Length is < 1 or > 450 || subject.Any(char.IsControl)
-            || !application.Roles.Any(role => role.RoleKey == roleKey)
-            || granted is not ("true" or "false") || totpCode.Length != 6
-            || !totpCode.All(char.IsAsciiDigit) || password.Length is < 1 or > 1024)
+            || !application.Roles.Any(role => role.RoleKey == roleKey) || granted is not ("true" or "false"))
             return Results.BadRequest();
 
         var change = new AdminSetApplicationRoleGrantRequest(applicationKey, subject, roleKey, granted == "true");
-        using var challenge = await SendAsync(client, context, accessToken, HttpMethod.Put,
-            PandaAuthApplicationDelegationApi.RoleGrants, change);
+        var grantAction = new ProtectedAction(HttpMethod.Put, PandaAuthApplicationDelegationApi.RoleGrants, change,
+            PandaAuthApplicationDelegationApi.RoleGrantOperation,
+            new() { ["subject"] = subject, ["roleKey"] = roleKey, ["granted"] = granted }, HttpStatusCode.NoContent);
+        return await ApplyWithProofAsync(client, context, accessToken, application.ApplicationKey, grantAction, totpCode, password)
+            ?? ApplicationAccessPage.Workspace(application, formToken, message: granted == "true" ? "角色已授予。" : "角色已撤销。");
+    }
+
+    private static async Task<IResult?> ApplyWithProofAsync(HttpClient client, HttpContext context, string accessToken,
+        string applicationKey, ProtectedAction action, string totpCode, string password)
+    {
+        var ct = context.RequestAborted;
+        using var challenge = await SendAsync(client, context, accessToken, action.Method, action.Route, action.Body);
         if (challenge.StatusCode != HttpStatusCode.Forbidden ||
             !challenge.Headers.TryGetValues(GrantRequiredHeader, out var values) || !values.Contains("true"))
             return OperationFailed(challenge.StatusCode, applicationKey!);
 
         var proof = await challenge.Content.ReadFromJsonAsync<GrantChallenge>(ct);
-        if (proof is null || proof.TargetId != applicationKey || proof.Parameters is not { Count: 3 } parameters ||
-            parameters.GetValueOrDefault("subject") != subject || parameters.GetValueOrDefault("roleKey") != roleKey ||
-            parameters.GetValueOrDefault("granted") != granted)
+        if (proof is null || proof.Operation != action.Operation || proof.TargetId != applicationKey
+            || proof.Parameters is not { } parameters || parameters.Count != action.Parameters.Count
+            || action.Parameters.Any(item => !parameters.TryGetValue(item.Key, out var value) || value != item.Value))
             return OperationFailed(HttpStatusCode.BadGateway, applicationKey!);
 
         using var issued = await SendAsync(client, context, accessToken, HttpMethod.Post,
@@ -254,11 +287,8 @@ internal static partial class ApplicationAccess
         if (grant is null || grant.GrantId == Guid.Empty)
             return OperationFailed(HttpStatusCode.BadGateway, applicationKey!);
 
-        using var updated = await SendAsync(client, context, accessToken, HttpMethod.Put,
-            PandaAuthApplicationDelegationApi.RoleGrants, change, grant.GrantId);
-        return updated.StatusCode == HttpStatusCode.NoContent
-            ? ApplicationAccessPage.Workspace(application, formToken, message: granted == "true" ? "角色已授予。" : "角色已撤销。")
-            : OperationFailed(updated.StatusCode, applicationKey!);
+        using var updated = await SendAsync(client, context, accessToken, action.Method, action.Route, action.Body, grant.GrantId);
+        return updated.StatusCode == action.Success ? null : OperationFailed(updated.StatusCode, applicationKey);
     }
 
     private static async Task<HttpResponseMessage> SendAsync(HttpClient client, HttpContext context, string accessToken,
@@ -293,6 +323,9 @@ internal static partial class ApplicationAccess
 
     [GeneratedRegex(@"\A[a-z][a-z0-9]*(?:-[a-z0-9]+)*\z", RegexOptions.CultureInvariant)]
     private static partial Regex ValidKey();
+
+    private sealed record ProtectedAction(HttpMethod Method, string Route, object Body, string Operation,
+        Dictionary<string, string?> Parameters, HttpStatusCode Success);
 
     private sealed record GrantChallenge(string Operation, string TargetId, Dictionary<string, string?> Parameters);
     private sealed record GrantIssued(Guid GrantId);
