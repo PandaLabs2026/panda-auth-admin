@@ -196,13 +196,15 @@ public class RouteGuardTests
         Assert.Equal(string.Empty, upstream.Query);
     }
 
-    [Fact]
-    public async Task ApplicationRegistration_ListsThroughAdminProxy_AndRequiresAntiforgeryForWrites()
+    [Theory]
+    [InlineData("/admin/api/applications", PandaAuthAdminApi.Applications, "?page=2&pageSize=20")]
+    [InlineData("/admin/api/application-bindings", PandaAuthAdminApi.ApplicationBindings, "?applicationKey=reporting")]
+    public async Task ApplicationManagement_ListsThroughAdminProxy_AndRequiresAntiforgeryForWrites(
+        string path, string upstreamPath, string query)
     {
         using var factory = new ProxySpyFactory();
         using var client = factory.CreateClient();
         client.DefaultRequestHeaders.Add("Cookie", "PandaAuth.Admin=" + factory.MintSessionCookie());
-        const string path = "/admin/api/applications";
 
         using var rejected = await client.PostAsJsonAsync(path, new
         {
@@ -211,11 +213,11 @@ public class RouteGuardTests
         Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
         Assert.Empty(factory.Spy.Requests);
 
-        using var listed = await client.GetAsync(path + "?page=2&pageSize=20");
+        using var listed = await client.GetAsync(path + query);
         Assert.Equal(HttpStatusCode.OK, listed.StatusCode);
         var upstream = Assert.Single(factory.Spy.Requests);
-        Assert.Equal(PandaAuthAdminApi.Applications, upstream.AbsolutePath);
-        Assert.Equal("?page=2&pageSize=20", upstream.Query);
+        Assert.Equal(upstreamPath, upstream.AbsolutePath);
+        Assert.Equal(query, upstream.Query);
     }
 
     [Fact]

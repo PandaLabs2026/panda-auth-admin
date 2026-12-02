@@ -58,3 +58,38 @@ it("authorizes registration and reloads the saved application draft", async () =
   await waitFor(() => expect(screen.getByText("Reporting")).toBeInTheDocument())
   expect(screen.getByText("草稿")).toBeInTheDocument()
 })
+
+
+it("binds and removes a registered resource on the selected draft", async () => {
+  const application = { key: "reporting", displayName: "Reporting", adminUrl: "https://reports.example/admin", status: "draft" }
+  const bindings: { kind: string; identifier: string }[] = []
+  const response = (body: unknown) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } })
+  const fetch = vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === "/admin/api/antiforgery") return response({ token: "fixture-csrf" })
+    if (path === "/admin/api/application-bindings" && init?.method === "POST") {
+      const { applicationKey, kind, identifier } = JSON.parse(String(init.body))
+      expect({ applicationKey, kind, identifier }).toEqual({ applicationKey: "reporting", kind: "resource", identifier: "reports-api" })
+      bindings.push({ kind, identifier })
+      return response({ kind, identifier })
+    }
+    if (path === "/admin/api/application-bindings" && init?.method === "DELETE") {
+      expect(JSON.parse(String(init.body))).toEqual({ applicationKey: "reporting", kind: "resource", identifier: "reports-api" })
+      bindings.splice(0)
+      return new Response(null, { status: 204 })
+    }
+    if (path === "/admin/api/application-bindings?applicationKey=reporting") return response(bindings)
+    if (path.startsWith("/admin/api/applications?")) return response({ items: [application], total: 1, page: 1, pageSize: 20 })
+    throw new Error(`unexpected request: ${path}`)
+  })
+  vi.stubGlobal("fetch", fetch)
+  render(<Providers><ApplicationsPage /></Providers>)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "管理绑定" }))
+  await screen.findByText("尚未添加绑定")
+  await user.selectOptions(screen.getByLabelText("绑定类型"), "resource")
+  await user.type(screen.getByLabelText("已登记标识"), "reports-api")
+  await user.click(screen.getByRole("button", { name: "添加绑定" }))
+  expect(await screen.findByText("reports-api")).toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: "解除绑定 reports-api" }))
+  expect(await screen.findByText("尚未添加绑定")).toBeInTheDocument()
+})

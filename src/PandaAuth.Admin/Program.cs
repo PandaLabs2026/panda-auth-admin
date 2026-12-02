@@ -762,6 +762,15 @@ app.MapPost("/admin/api/users/{id}/reset-2fa", (string id, HttpContext ctx, Admi
 app.MapPost("/admin/api/users/{id}/deactivate", (string id, HttpContext ctx, AdminApiProxy proxy) =>
     WithAntiforgeryAsync(ctx, async () => await proxy.ForwardAsync(PandaAuthAdminApi.UserDeactivate(NormalizeRouteValue(id)), HttpMethod.Post, await ReadJsonBodyAsync(ctx))));
 
+app.MapGet("/admin/api/application-bindings", (HttpContext ctx, AdminApiProxy proxy)
+    => proxy.ForwardAsync(PandaAuthAdminApi.ApplicationBindings + ctx.Request.QueryString.Value, HttpMethod.Get));
+
+app.MapPost("/admin/api/application-bindings", (HttpContext ctx, AdminApiProxy proxy)
+    => WithAntiforgeryAsync(ctx, async () => await proxy.ForwardAsync(PandaAuthAdminApi.ApplicationBindings, HttpMethod.Post, await ReadJsonBodyAsync(ctx))));
+
+app.MapDelete("/admin/api/application-bindings", (HttpContext ctx, AdminApiProxy proxy)
+    => WithAntiforgeryAsync(ctx, async () => await proxy.ForwardAsync(PandaAuthAdminApi.ApplicationBindings, HttpMethod.Delete, await ReadJsonBodyAsync(ctx))));
+
 app.MapGet("/admin/api/applications", (HttpContext ctx, AdminApiProxy proxy)
     => proxy.ForwardAsync(PandaAuthAdminApi.Applications + ctx.Request.QueryString.Value, HttpMethod.Get));
 

@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from "react"
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query"
 
+import ApplicationBindings from "./application-bindings"
+
 import { useAuthLeaveGuard } from "@/components/patterns/auth/context"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -22,6 +24,7 @@ export default function ApplicationsPage() {
   const { t } = useI18n()
   const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
+  const [bindingKey, setBindingKey] = useState<string | null>(null)
   const [draft, setDraft] = useState<ApplicationDraft | null>(null)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
@@ -60,6 +63,7 @@ export default function ApplicationsPage() {
   }
 
   const data = applications.data
+  const selected = data?.items.find(application => application.key === bindingKey)
   const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / pageSize))
 
   return (
@@ -104,21 +108,28 @@ export default function ApplicationsPage() {
                 <TableHead>{t("应用标识")}</TableHead>
                 <TableHead>{t("应用 Admin 地址")}</TableHead>
                 <TableHead>{t("状态")}</TableHead>
+                <TableHead>{t("操作")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {applications.isPending && <TableRow><TableCell colSpan={4}>{t("正在加载…")}</TableCell></TableRow>}
-              {data?.items.length === 0 && <TableRow><TableCell colSpan={4}>{t("尚未登记应用")}</TableCell></TableRow>}
+              {applications.isPending && <TableRow><TableCell colSpan={5}>{t("正在加载…")}</TableCell></TableRow>}
+              {data?.items.length === 0 && <TableRow><TableCell colSpan={5}>{t("尚未登记应用")}</TableCell></TableRow>}
               {data?.items.map(application => (
                 <TableRow key={application.key}>
                   <TableCell>{application.displayName}</TableCell>
                   <TableCell className="font-mono text-sm">{application.key}</TableCell>
                   <TableCell className="max-w-xs whitespace-normal break-all">{application.adminUrl}</TableCell>
                   <TableCell>{application.status === "draft" ? t("草稿") : application.status}</TableCell>
+                  <TableCell>{application.status === "draft" && (
+                    <Button size="sm" variant="outline" aria-expanded={bindingKey === application.key}
+                      onClick={() => setBindingKey(bindingKey === application.key ? null : application.key)}
+                    >{t("管理绑定")}</Button>
+                  )}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
+          {selected && <ApplicationBindings key={selected.key} applicationKey={selected.key} displayName={selected.displayName} />}
           {totalPages > 1 && (
             <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
               <span className="text-sm text-muted-foreground">{t("第 {page} / {totalPages} 页", { page, totalPages })}</span>
