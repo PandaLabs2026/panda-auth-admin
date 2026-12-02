@@ -27,6 +27,7 @@ export interface Session {
   subject?: string
   nickname?: string | null
   canAssignOasisOperator?: boolean
+  applicationAccessEnabled?: boolean
   portalHomeUrl?: string | null
 }
 
@@ -39,6 +40,7 @@ type BffSession = {
   nickname: string | null
   roles: string[]
   canAssignOasisOperator?: boolean
+  applicationAccessEnabled?: boolean
   portalHomeUrl: string | null
 }
 
@@ -56,6 +58,7 @@ function toSession(raw: BffSession): Session {
     subject: raw.subject,
     nickname: raw.nickname,
     canAssignOasisOperator: raw.canAssignOasisOperator === true,
+    applicationAccessEnabled: raw.applicationAccessEnabled === true,
     portalHomeUrl: raw.portalHomeUrl,
   }
 }

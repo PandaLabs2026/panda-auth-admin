@@ -13,7 +13,8 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
         headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
         if (context.Request.IsHttps) headers.StrictTransportSecurity = "max-age=31536000";
         if (context.Request.Path.StartsWithSegments("/admin/api")
-            || context.Request.Path.StartsWithSegments("/admin/callback"))
+            || context.Request.Path.StartsWithSegments("/admin/callback")
+            || context.Request.Path.StartsWithSegments(ApplicationAccess.Root))
             headers.CacheControl = "no-store";
 
         await next(context);

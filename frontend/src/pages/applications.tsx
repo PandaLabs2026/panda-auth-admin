@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { apiGet, apiSend, serverError, type PageResult } from "@/lib/api"
+import { useSession } from "@/lib/auth"
 import { useI18n } from "@/lib/i18n"
 import { notify } from "@/lib/notify"
 
@@ -25,6 +26,7 @@ const pageSize = 20
 export default function ApplicationsPage() {
   const { t } = useI18n()
   const queryClient = useQueryClient()
+  const { data: session } = useSession()
   const [page, setPage] = useState(1)
   const [detail, setDetail] = useState<{ key: string; panel: "configuration" | "bindings" | "roles" } | null>(null)
   const [draft, setDraft] = useState<ApplicationDraft | null>(null)
@@ -137,6 +139,11 @@ export default function ApplicationsPage() {
                       )}
                       <Button size="sm" variant="outline" aria-expanded={detail?.key === application.key && detail.panel === "roles"}
                         onClick={() => toggle(application.key, "roles")}>{t("应用角色")}</Button>
+                      {session?.applicationAccessEnabled && (
+                        <Button size="sm" variant="outline" asChild>
+                          <a href={`/app-access/?applicationKey=${encodeURIComponent(application.key)}`}>{t("应用授权入口")}</a>
+                        </Button>
+                      )}
                     </div>
                   </TableCell>
                 </TableRow>

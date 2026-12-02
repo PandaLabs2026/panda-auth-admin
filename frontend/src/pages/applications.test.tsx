@@ -60,6 +60,30 @@ it("authorizes registration and reloads the saved application draft", async () =
 })
 
 
+it.each([false, true])("shows the dedicated application link only when enabled (%s)", async enabled => {
+  const response = (body: unknown) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } })
+  vi.stubGlobal("fetch", vi.fn(async (path: string) => {
+    if (path === "/admin/api/session") {
+      return response({
+        subject: "system-admin", name: "System Admin", email: null, nickname: null, roles: ["admin"],
+        portalHomeUrl: null, applicationAccessEnabled: enabled,
+      })
+    }
+    if (path.startsWith("/admin/api/applications?")) {
+      const items = [{ key: "reporting", displayName: "Reporting", adminUrl: "https://reports.example/admin", status: "draft" }]
+      return response({ items, total: 1, page: 1, pageSize: 20 })
+    }
+    throw new Error(`unexpected request: ${path}`)
+  }))
+  render(<Providers session="fetch"><ApplicationsPage /></Providers>)
+  await screen.findByText("Reporting")
+  if (enabled) {
+    expect(await screen.findByRole("link", { name: "应用授权入口" })).toHaveAttribute("href", "/app-access/?applicationKey=reporting")
+  } else {
+    expect(screen.queryByRole("link", { name: "应用授权入口" })).toBeNull()
+  }
+})
+
 it("binds and removes a registered resource on the selected draft", async () => {
   const application = { key: "reporting", displayName: "Reporting", adminUrl: "https://reports.example/admin", status: "draft" }
   const bindings: { kind: string; identifier: string }[] = []

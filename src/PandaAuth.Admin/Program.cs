@@ -193,6 +193,7 @@ if (!string.IsNullOrWhiteSpace(dataProtectionKeyPath))
 
 // IDP 侧取值集中取出：OpenIddict 客户端注册与登出撤销客户端共用同一组配置，避免两份事实源。
 var issuer = new Uri(builder.Configuration["Auth:Issuer"] ?? "http://localhost:9004/");
+const string adminProvider = "pandaauth";
 var clientId = builder.Configuration["Auth:ClientId"] ?? "admin-web";
 // 租户主机校验总开关：默认关闭，与服务端 Auth:TenantRouting:Enabled 同一发布节奏。
 var tenantRoutingEnabled = builder.Configuration.GetValue<bool>("Auth:TenantRouting:Enabled");
@@ -231,6 +232,8 @@ builder.Services.AddHttpClient<AdminApiProxy>(client =>
     client.Timeout = TimeSpan.FromSeconds(30);
 });
 
+var applicationAccess = ApplicationAccess.Configure(builder, issuer, idpInternalBase);
+
 // 管理后台 BFF：OIDC 客户端（授权码 + PKCE + 刷新令牌），由 panda-auth-server 的 Seeder 预置 admin-web。
 builder.Services.AddOpenIddict()
     .AddClient(options =>
@@ -265,7 +268,7 @@ builder.Services.AddOpenIddict()
         //（回调按 admin 角色判定，缺失即 403 失败关闭）；offline_access 供登出时撤销 refresh_token。
         options.AddRegistration(new OpenIddictClientRegistration
         {
-            ProviderName = "pandaauth",
+            ProviderName = adminProvider,
             Issuer = issuer,
             ClientId = clientId,
             ClientSecret = clientSecret,
@@ -287,6 +290,8 @@ builder.Services.AddOpenIddict()
 // 客户端硬编码 admin/ 与之失配会导致 end-session 被拒（2026-10-01 实测）。
 PostLogoutRedirectUri = new Uri("admin/callback/logout/pandaauth", UriKind.Relative),
         });
+
+        if (applicationAccess is not null) options.AddRegistration(applicationAccess);
 
         options.AddEventHandler<OpenIddictClientEvents.ProcessChallengeContext>(descriptor =>
             descriptor.UseInlineHandler(context =>
@@ -405,6 +410,8 @@ app.UseAuthorization();
 // ForwardedHeaders 已处理）、端点执行之前。
 app.UseRateLimiter();
 
+ApplicationAccess.Map(app, applicationAccess is not null);
+
 var antiforgery = app.Services.GetRequiredService<IAntiforgery>();
 
 // BFF API 端点。以下匿名豁免各条都有「为什么可以匿名」的理由；其余端点默认走 FallbackPolicy。
@@ -430,6 +437,7 @@ app.MapGet("/admin/challenge", (string? returnUrl, string? error) =>
     return Results.Challenge(new AuthenticationProperties
     {
         RedirectUri = LoginReturnUrl.Sanitize(returnUrl),
+        Items = { [OpenIddictClientAspNetCoreConstants.Properties.ProviderName] = adminProvider },
     });
 }).RequireRateLimiting("admin-login").AllowAnonymous();
 
@@ -556,6 +564,7 @@ app.MapGet("/admin/api/session", async (HttpContext context, AdminApiProxy proxy
         ["nickname"] = context.User.FindFirst(PandaAuthClaims.Nickname)?.Value,
         ["roles"] = context.User.FindAll(Claims.Role).Select(claim => claim.Value).ToArray(),
         ["portalHomeUrl"] = portalHomeUrl,
+        ["applicationAccessEnabled"] = applicationAccess is not null,
         ["canAssignOasisOperator"] = AdminSessionIdentity.CanAssignOasisOperator(
             issuer, context.Request.Host.Host, subject, app.Configuration["Auth:OasisAdminOperatorSubject"]),
     };
@@ -657,7 +666,11 @@ app.MapPost("/admin/api/logout", (HttpContext context, TokenRevocationClient rev
 
         // RP 发起的前端登出：重定向到 IDP 的 end-session 端点（单点登出），再回 PostLogoutRedirectUri。
         return Results.SignOut(
-            new AuthenticationProperties { RedirectUri = "/admin/signed-out" },
+            new AuthenticationProperties
+            {
+                RedirectUri = "/admin/signed-out",
+                Items = { [OpenIddictClientAspNetCoreConstants.Properties.ProviderName] = adminProvider },
+            },
             [OpenIddictClientAspNetCoreDefaults.AuthenticationScheme]);
     }));
 
