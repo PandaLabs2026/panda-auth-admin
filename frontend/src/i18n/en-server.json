@@ -1,4 +1,11 @@
 {
+  "server.application.role_invalid": "The role key, name or API resources are invalid.",
+  "server.application.role_exists": "This application role key is already in use.",
+  "server.application.role_resources": "Select API resources bound to this application.",
+  "server.application.role_key_invalid": "The application role key is invalid.",
+  "server.application.role_delegation_invalid": "The role delegation request is invalid.",
+  "server.application.role_protected": "Protected application roles cannot be delegated.",
+  "server.application.resource_in_role": "An application role still uses this resource.",
   "server.application.binding_draft_required": "Disable the application before changing its bindings.",
   "server.application.revision_conflict": "The application changed. Refresh and try again.",
   "server.application.state_invalid": "The requested application state is invalid.",

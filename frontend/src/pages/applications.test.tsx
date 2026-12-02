@@ -128,3 +128,47 @@ it("assigns an existing application administrator and reflects enabled state", a
   await user.click(screen.getByRole("button", { name: "启用应用" }))
   expect(await screen.findByText("已启用")).toBeInTheDocument()
 })
+
+it("creates an application role for a bound resource and delegates it to a selected administrator", async () => {
+  const application = { key: "reporting", displayName: "Reporting", adminUrl: "https://reports.example/admin", status: "draft" }
+  const roles: { roleKey: string; displayName: string; protected: boolean; resources: string[] }[] = []
+  const delegated: string[] = []
+  const response = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } })
+  vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === "/admin/api/antiforgery") return response({ token: "fixture-csrf" })
+    if (path.startsWith("/admin/api/applications?")) return response({ items: [application], total: 1, page: 1, pageSize: 20 })
+    if (path === "/admin/api/application-bindings?applicationKey=reporting") return response([{ kind: "resource", identifier: "reports-api" }])
+    if (path === "/admin/api/application-administrators?applicationKey=reporting") {
+      return response([{ subject: "user-123", userName: "operator", eligible: true }])
+    }
+    if (path === "/admin/api/application-roles?applicationKey=reporting") return response(roles)
+    if (path === "/admin/api/application-roles" && init?.method === "POST") {
+      const role = { roleKey: "reviewer", displayName: "Reviewer", protected: false, resources: ["reports-api"] }
+      expect(JSON.parse(String(init.body))).toEqual({ applicationKey: "reporting", ...role })
+      roles.push(role)
+      return response(role, 201)
+    }
+    if (path === "/admin/api/application-role-delegations?applicationKey=reporting&subject=user-123") return response(delegated)
+    if (path === "/admin/api/application-role-delegations" && init?.method === "PUT") {
+      expect(JSON.parse(String(init.body))).toEqual({
+        applicationKey: "reporting", subject: "user-123", roleKey: "reviewer", allowed: true,
+      })
+      delegated.push("reviewer")
+      return new Response(null, { status: 204 })
+    }
+    throw new Error(`unexpected request: ${path}`)
+  }))
+  render(<Providers><ApplicationsPage /></Providers>)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "应用角色" }))
+  await screen.findByRole("checkbox", { name: "reports-api" })
+  await user.type(screen.getByLabelText("角色标识"), "reviewer")
+  await user.type(screen.getByLabelText("角色名称"), "Reviewer")
+  await user.click(screen.getByRole("checkbox", { name: "reports-api" }))
+  await user.click(screen.getByRole("button", { name: "创建角色" }))
+  expect(await screen.findByText("Reviewer")).toBeInTheDocument()
+  await user.selectOptions(screen.getByLabelText("应用管理员"), "user-123")
+  await user.click(await screen.findByRole("button", { name: "允许授予 Reviewer" }))
+  expect(await screen.findByRole("button", { name: "取消授予 Reviewer" })).toBeInTheDocument()
+})

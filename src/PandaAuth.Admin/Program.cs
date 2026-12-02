@@ -774,6 +774,21 @@ app.MapPost("/admin/api/application-administrators", (HttpContext ctx, AdminApiP
 app.MapDelete("/admin/api/application-administrators", (HttpContext ctx, AdminApiProxy proxy) =>
     WithAntiforgeryAsync(ctx, async () => await proxy.ForwardAsync(PandaAuthAdminApi.ApplicationAdministrators, HttpMethod.Delete, await ReadJsonBodyAsync(ctx))));
 
+app.MapGet("/admin/api/application-roles", (HttpContext ctx, AdminApiProxy proxy)
+    => proxy.ForwardAsync(PandaAuthAdminApi.ApplicationRoles + ctx.Request.QueryString.Value, HttpMethod.Get));
+
+app.MapPost("/admin/api/application-roles", (HttpContext ctx, AdminApiProxy proxy)
+    => WithAntiforgeryAsync(ctx, async () => await proxy.ForwardAsync(PandaAuthAdminApi.ApplicationRoles, HttpMethod.Post, await ReadJsonBodyAsync(ctx))));
+
+app.MapDelete("/admin/api/application-roles", (HttpContext ctx, AdminApiProxy proxy)
+    => WithAntiforgeryAsync(ctx, async () => await proxy.ForwardAsync(PandaAuthAdminApi.ApplicationRoles, HttpMethod.Delete, await ReadJsonBodyAsync(ctx))));
+
+app.MapGet("/admin/api/application-role-delegations", (HttpContext ctx, AdminApiProxy proxy)
+    => proxy.ForwardAsync(PandaAuthAdminApi.ApplicationRoleDelegations + ctx.Request.QueryString.Value, HttpMethod.Get));
+
+app.MapPut("/admin/api/application-role-delegations", (HttpContext ctx, AdminApiProxy proxy)
+    => WithAntiforgeryAsync(ctx, async () => await proxy.ForwardAsync(PandaAuthAdminApi.ApplicationRoleDelegations, HttpMethod.Put, await ReadJsonBodyAsync(ctx))));
+
 app.MapGet("/admin/api/application-bindings", (HttpContext ctx, AdminApiProxy proxy)
     => proxy.ForwardAsync(PandaAuthAdminApi.ApplicationBindings + ctx.Request.QueryString.Value, HttpMethod.Get));
 
