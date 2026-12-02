@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 
+import ApplicationRoleGrants from "./application-role-grants"
+
 import ConfirmAction from "@/components/patterns/ConfirmAction"
 import { useAuthLeaveGuard } from "@/components/patterns/auth/context"
 import { Button } from "@/components/ui/button"
@@ -161,6 +163,7 @@ export default function ApplicationRoles({ applicationKey, displayName }: { appl
           })}
         </div>
       )}
+      {roles.data && roles.data.length > 0 && <ApplicationRoleGrants applicationKey={applicationKey} roles={roles.data} />}
       {error && <p role="alert" className="text-destructive">{error}</p>}
     </section>
   )

@@ -379,6 +379,7 @@ export const AUDIT_ACTION: Record<string, string> = {
   "client.update_permissions": "修改客户端权限",
   "application.create_role": "创建应用角色",
   "application.delete_role": "删除应用角色",
+  "application.set_role_grant": "调整人员授权",
   "application.set_role_delegation": "调整角色委派",
   "application.change_status": "变更应用状态",
   "application.assign_administrator": "指定应用管理员",

@@ -1,4 +1,5 @@
 {
+  "server.application.role_grant_invalid": "The role assignment request is invalid.",
   "server.application.role_invalid": "The role key, name or API resources are invalid.",
   "server.application.role_exists": "This application role key is already in use.",
   "server.application.role_resources": "Select API resources bound to this application.",

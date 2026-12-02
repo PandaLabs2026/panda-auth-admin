@@ -1,4 +1,11 @@
 {
+  "人员授权": "User role assignments",
+  "正在修改人员授权": "User role assignment in progress",
+  "授予 {name}": "Grant {name}",
+  "撤销 {name}": "Revoke {name}",
+  "撤销角色": "Revoke role",
+  "授予角色": "Grant role",
+  "调整人员授权": "Change user role assignment",
   "应用角色": "Application roles",
   "{name} 的角色": "Roles for {name}",
   "未保存的应用角色": "Unsaved application role",

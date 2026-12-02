@@ -1,11 +1,11 @@
-import { useState, type FormEvent } from "react"
+import { useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+
+import ApplicationAccountPicker from "./application-account-picker"
 
 import { useAuthLeaveGuard } from "@/components/patterns/auth/context"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { apiGet, apiSend, serverError, type PageResult, type UserSummary } from "@/lib/api"
+import { apiGet, apiSend, serverError } from "@/lib/api"
 import { useI18n } from "@/lib/i18n"
 
 type Administrator = { subject: string; userName: string; eligible: boolean }
@@ -19,20 +19,12 @@ export default function ApplicationConfiguration({ application }: { application:
   const queryClient = useQueryClient()
   const applicationKey = application.key
   const queryKey = ["application-administrators", applicationKey]
-  const [search, setSearch] = useState("")
-  const [query, setQuery] = useState("")
   const [subject, setSubject] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const administrators = useQuery({
     queryKey,
     queryFn: () => apiGet<Administrator[]>(`${administratorsEndpoint}?${new URLSearchParams({ applicationKey })}`),
-    retry: false,
-  })
-  const candidates = useQuery({
-    queryKey: ["application-administrator-candidates", query],
-    queryFn: () => apiGet<PageResult<UserSummary>>(`/admin/api/users?${new URLSearchParams({ query, status: "Active", pageSize: "20" })}`),
-    enabled: query.length > 0,
     retry: false,
   })
   const enabled = application.status === "enabled"
@@ -52,20 +44,6 @@ export default function ApplicationConfiguration({ application }: { application:
       setBusy(false)
     }
   }
-
-  function searchAccounts(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setSubject("")
-    setQuery(search.trim())
-  }
-
-  function assign(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (subject) void change("POST", administratorsEndpoint, { subject })
-  }
-
-  const available = candidates.data?.items.filter(candidate =>
-    !administrators.data?.some(administrator => administrator.subject === candidate.id))
 
   return (
     <section className="mt-4 space-y-4 rounded-md border p-4" aria-labelledby="application-configuration-heading">
@@ -94,36 +72,12 @@ export default function ApplicationConfiguration({ application }: { application:
           ))}
         </ul>
       )}
-      <form onSubmit={searchAccounts}>
-        <fieldset disabled={busy || !administrators.isSuccess} className="flex flex-wrap items-end gap-2">
-          <div className="min-w-48 flex-1 space-y-1.5">
-            <Label htmlFor="application-administrator-search">{t("用户名或邮箱")}</Label>
-            <Input id="application-administrator-search" required maxLength={256} value={search}
-              onChange={event => setSearch(event.target.value)} />
-          </div>
-          <Button type="submit" variant="outline">{t("查找账号")}</Button>
-        </fieldset>
-      </form>
-      {query && candidates.isPending && <p role="status">{t("正在加载…")}</p>}
-      {candidates.error && <p role="alert" className="text-destructive">{serverError(candidates.error)}</p>}
-      {available?.length === 0 && <p className="text-muted-foreground">{t("没有可选账号")}</p>}
-      {available && available.length > 0 && (
-        <form onSubmit={assign}>
-          <fieldset disabled={busy} className="flex flex-wrap items-end gap-2">
-            <div className="min-w-48 flex-1 space-y-1.5">
-              <Label htmlFor="application-administrator-candidate">{t("选择账号")}</Label>
-              <select id="application-administrator-candidate" className="h-9 w-full rounded-md border bg-background px-2"
-                value={subject} onChange={event => setSubject(event.target.value)} required>
-                <option value="">{t("请选择")}</option>
-                {available.map(candidate => <option key={candidate.id} value={candidate.id}>
-                  {candidate.userName}{candidate.email ? ` (${candidate.email})` : ""}
-                </option>)}
-              </select>
-            </div>
-            <Button type="submit" disabled={!subject}>{t("指定应用管理员")}</Button>
-          </fieldset>
-        </form>
-      )}
+      <ApplicationAccountPicker subject={subject} onSubjectChange={setSubject}
+        excludedSubjects={administrators.data?.map(administrator => administrator.subject)}
+        disabled={busy || !administrators.isSuccess}>
+        <Button type="button" disabled={!subject}
+          onClick={() => void change("POST", administratorsEndpoint, { subject })}>{t("指定应用管理员")}</Button>
+      </ApplicationAccountPicker>
       {error && <p role="alert" className="text-destructive">{error}</p>}
     </section>
   )

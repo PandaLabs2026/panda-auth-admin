@@ -197,21 +197,24 @@ public class RouteGuardTests
     }
 
     [Theory]
-    [InlineData("/admin/api/applications", PandaAuthAdminApi.Applications, "?page=2&pageSize=20")]
-    [InlineData("/admin/api/application-bindings", PandaAuthAdminApi.ApplicationBindings, "?applicationKey=reporting")]
-    [InlineData("/admin/api/application-administrators", PandaAuthAdminApi.ApplicationAdministrators, "?applicationKey=reporting")]
-    [InlineData("/admin/api/application-roles", PandaAuthAdminApi.ApplicationRoles, "?applicationKey=reporting")]
+    [InlineData("/admin/api/applications", PandaAuthAdminApi.Applications, "?page=2&pageSize=20", "POST")]
+    [InlineData("/admin/api/application-bindings", PandaAuthAdminApi.ApplicationBindings, "?applicationKey=reporting", "POST")]
+    [InlineData("/admin/api/application-administrators", PandaAuthAdminApi.ApplicationAdministrators, "?applicationKey=reporting", "POST")]
+    [InlineData("/admin/api/application-roles", PandaAuthAdminApi.ApplicationRoles, "?applicationKey=reporting", "POST")]
+    [InlineData("/admin/api/application-role-grants", PandaAuthAdminApi.ApplicationRoleGrants,
+        "?applicationKey=reporting&subject=operator", "PUT")]
     public async Task ApplicationManagement_ListsThroughAdminProxy_AndRequiresAntiforgeryForWrites(
-        string path, string upstreamPath, string query)
+        string path, string upstreamPath, string query, string verb)
     {
         using var factory = new ProxySpyFactory();
         using var client = factory.CreateClient();
         client.DefaultRequestHeaders.Add("Cookie", "PandaAuth.Admin=" + factory.MintSessionCookie());
 
-        using var rejected = await client.PostAsJsonAsync(path, new
+        using var write = new HttpRequestMessage(new HttpMethod(verb), path)
         {
-            key = "reporting", displayName = "Reporting", adminUrl = "https://reports.example/admin",
-        });
+            Content = JsonContent.Create(new { key = "reporting", displayName = "Reporting", adminUrl = "https://reports.example/admin" }),
+        };
+        using var rejected = await client.SendAsync(write);
         Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
         Assert.Empty(factory.Spy.Requests);
 
