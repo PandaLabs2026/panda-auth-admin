@@ -93,3 +93,38 @@ it("binds and removes a registered resource on the selected draft", async () => 
   await user.click(screen.getByRole("button", { name: "解除绑定 reports-api" }))
   expect(await screen.findByText("尚未添加绑定")).toBeInTheDocument()
 })
+
+it("assigns an existing application administrator and reflects enabled state", async () => {
+  const application = { key: "reporting", displayName: "Reporting", adminUrl: "https://reports.example/admin", status: "draft" }
+  const administrators: { subject: string; userName: string; eligible: boolean }[] = []
+  const response = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } })
+  vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === "/admin/api/antiforgery") return response({ token: "fixture-csrf" })
+    if (path.startsWith("/admin/api/applications?")) return response({ items: [application], total: 1, page: 1, pageSize: 20 })
+    if (path.startsWith("/admin/api/users?")) return response({ items: [{ id: "user-123", userName: "operator" }] })
+    if (path === "/admin/api/application-administrators?applicationKey=reporting") return response(administrators)
+    if (path === "/admin/api/application-administrators" && init?.method === "POST") {
+      expect(JSON.parse(String(init.body))).toEqual({ applicationKey: "reporting", subject: "user-123" })
+      administrators.push({ subject: "user-123", userName: "operator", eligible: true })
+      return response(administrators[0], 201)
+    }
+    if (path === "/admin/api/application-state" && init?.method === "PUT") {
+      expect(JSON.parse(String(init.body))).toEqual({ applicationKey: "reporting", status: "enabled" })
+      application.status = "enabled"
+      return response(application)
+    }
+    throw new Error(`unexpected request: ${path}`)
+  }))
+  render(<Providers><ApplicationsPage /></Providers>)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "管理应用" }))
+  await user.type(screen.getByLabelText("用户名或邮箱"), "operator")
+  await user.click(screen.getByRole("button", { name: "查找账号" }))
+  await screen.findByRole("option", { name: "operator" })
+  await user.selectOptions(screen.getByLabelText("选择账号"), "user-123")
+  await user.click(screen.getByRole("button", { name: "指定应用管理员" }))
+  await screen.findByRole("button", { name: "撤销 operator 的委派" })
+  await user.click(screen.getByRole("button", { name: "启用应用" }))
+  expect(await screen.findByText("已启用")).toBeInTheDocument()
+})

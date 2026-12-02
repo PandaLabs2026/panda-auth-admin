@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react"
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import ApplicationBindings from "./application-bindings"
+import ApplicationConfiguration from "./application-configuration"
 
 import { useAuthLeaveGuard } from "@/components/patterns/auth/context"
 import { Button } from "@/components/ui/button"
@@ -25,6 +26,7 @@ export default function ApplicationsPage() {
   const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
   const [bindingKey, setBindingKey] = useState<string | null>(null)
+  const [configurationKey, setConfigurationKey] = useState<string | null>(null)
   const [draft, setDraft] = useState<ApplicationDraft | null>(null)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
@@ -63,7 +65,8 @@ export default function ApplicationsPage() {
   }
 
   const data = applications.data
-  const selected = data?.items.find(application => application.key === bindingKey)
+  const selected = data?.items.find(application => application.key === bindingKey && application.status !== "enabled")
+  const configuration = data?.items.find(application => application.key === configurationKey)
   const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / pageSize))
 
   return (
@@ -119,16 +122,24 @@ export default function ApplicationsPage() {
                   <TableCell>{application.displayName}</TableCell>
                   <TableCell className="font-mono text-sm">{application.key}</TableCell>
                   <TableCell className="max-w-xs whitespace-normal break-all">{application.adminUrl}</TableCell>
-                  <TableCell>{application.status === "draft" ? t("草稿") : application.status}</TableCell>
-                  <TableCell>{application.status === "draft" && (
-                    <Button size="sm" variant="outline" aria-expanded={bindingKey === application.key}
-                      onClick={() => setBindingKey(bindingKey === application.key ? null : application.key)}
-                    >{t("管理绑定")}</Button>
-                  )}</TableCell>
+                  <TableCell>{t(application.status === "enabled" ? "已启用" : application.status === "disabled" ? "已停用" : "草稿")}</TableCell>
+                  <TableCell>
+                    <div className="flex flex-wrap gap-2">
+                      <Button size="sm" variant="outline" aria-expanded={configurationKey === application.key}
+                        onClick={() => { setBindingKey(null); setConfigurationKey(configurationKey === application.key ? null : application.key) }}
+                      >{t("管理应用")}</Button>
+                      {application.status !== "enabled" && (
+                        <Button size="sm" variant="outline" aria-expanded={bindingKey === application.key}
+                          onClick={() => { setConfigurationKey(null); setBindingKey(bindingKey === application.key ? null : application.key) }}
+                        >{t("管理绑定")}</Button>
+                      )}
+                    </div>
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
+          {configuration && <ApplicationConfiguration key={configuration.key} application={configuration} />}
           {selected && <ApplicationBindings key={selected.key} applicationKey={selected.key} displayName={selected.displayName} />}
           {totalPages > 1 && (
             <div className="mt-4 flex flex-wrap items-center justify-end gap-2">

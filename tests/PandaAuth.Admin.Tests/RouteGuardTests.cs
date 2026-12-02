@@ -199,6 +199,7 @@ public class RouteGuardTests
     [Theory]
     [InlineData("/admin/api/applications", PandaAuthAdminApi.Applications, "?page=2&pageSize=20")]
     [InlineData("/admin/api/application-bindings", PandaAuthAdminApi.ApplicationBindings, "?applicationKey=reporting")]
+    [InlineData("/admin/api/application-administrators", PandaAuthAdminApi.ApplicationAdministrators, "?applicationKey=reporting")]
     public async Task ApplicationManagement_ListsThroughAdminProxy_AndRequiresAntiforgeryForWrites(
         string path, string upstreamPath, string query)
     {
