@@ -197,6 +197,28 @@ public class RouteGuardTests
     }
 
     [Fact]
+    public async Task ApplicationRegistration_ListsThroughAdminProxy_AndRequiresAntiforgeryForWrites()
+    {
+        using var factory = new ProxySpyFactory();
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("Cookie", "PandaAuth.Admin=" + factory.MintSessionCookie());
+        const string path = "/admin/api/applications";
+
+        using var rejected = await client.PostAsJsonAsync(path, new
+        {
+            key = "reporting", displayName = "Reporting", adminUrl = "https://reports.example/admin",
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        Assert.Empty(factory.Spy.Requests);
+
+        using var listed = await client.GetAsync(path + "?page=2&pageSize=20");
+        Assert.Equal(HttpStatusCode.OK, listed.StatusCode);
+        var upstream = Assert.Single(factory.Spy.Requests);
+        Assert.Equal(PandaAuthAdminApi.Applications, upstream.AbsolutePath);
+        Assert.Equal("?page=2&pageSize=20", upstream.Query);
+    }
+
+    [Fact]
     public async Task LegacyCookieWithoutAdministrationResource_IsClearedWithoutCallingUpstream()
     {
         using var factory = new ProxySpyFactory();

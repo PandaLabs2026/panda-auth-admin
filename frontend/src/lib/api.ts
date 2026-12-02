@@ -377,5 +377,6 @@ export const AUDIT_ACTION: Record<string, string> = {
   "user.deactivate": "注销账号",
   "client.update_uris": "修改回调白名单",
   "client.update_permissions": "修改客户端权限",
+  "application.create": "登记应用",
   "client.rotate_secret": "轮换客户端密钥",
 }

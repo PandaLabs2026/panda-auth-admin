@@ -24,6 +24,7 @@ import { useSession } from "@/lib/auth"
 const DashboardPage = lazy(() => import("@/pages/dashboard"))
 const UsersPage = lazy(() => import("@/pages/users"))
 const RolesPage = lazy(() => import("@/pages/roles"))
+const ApplicationsPage = lazy(() => import("@/pages/applications"))
 const ClientsPage = lazy(() => import("@/pages/clients"))
 const AuditPage = lazy(() => import("@/pages/audit"))
 
@@ -114,6 +115,7 @@ export const router = createBrowserRouter(
         { index: true, element: page(<DashboardPage />) },
         { path: "users", element: page(<UsersPage />) },
         { path: "roles", element: page(<RolesPage />) },
+        { path: "applications", element: page(<ApplicationsPage />) },
         { path: "clients", element: page(<ClientsPage />) },
         { path: "audit", element: page(<AuditPage />) },
         { path: "403", element: <ForbiddenPage /> },

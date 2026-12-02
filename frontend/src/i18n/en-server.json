@@ -1,4 +1,8 @@
 {
+  "server.application.key_invalid": "Use lowercase letters, numbers and single hyphens in the application key. Start with a letter.",
+  "server.application.name_invalid": "The application name must be 1 to 100 characters.",
+  "server.application.admin_url_invalid": "Enter an absolute HTTPS URL without credentials, query parameters or a fragment.",
+  "server.application.key_exists": "This application key is already in use.",
   "server.user.name_required": "Username is required.",
   "server.user.create_failed": "Failed to create the account.",
   "server.user.create_role_grant_failed": "The account was created but granting the admin role failed. The account is usable; the initial password was not returned — use \"Reset password\" to generate one and grant the role later.",
