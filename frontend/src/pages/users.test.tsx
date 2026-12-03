@@ -340,3 +340,68 @@ it("rebases edited fields after a stale write without sending the old display na
   await user.click(screen.getByRole("button", { name: /^保存$/ }))
   await waitFor(() => expect(attempts[1]).toEqual({ tag: '"new"', body: { email: "new@example.test" } }))
 })
+
+describe("tenant application administrator access", () => {
+  const applicationsPath = "/admin/api/tenant-application-admin/apps"
+  const accessPath = applicationsPath + "/t0000-oasis/accounts/u-1"
+
+  function setup(registrationStatus: number) {
+    let access = { active: false, revision: 7 }
+    const writes: RequestInit[] = []
+    const fetchMock = vi.fn(async (path: string, init?: RequestInit) => {
+      if (path.startsWith("/admin/api/users?")) return json(list)
+      if (path === "/admin/api/users/u-1") return json(detail("u-1", "alice"))
+      if (path.endsWith("/claims") || path.endsWith("/sessions")) return json([])
+      if (path === "/admin/api/antiforgery") return json({ token: "csrf-token" })
+      if (path === applicationsPath) return registrationStatus === 200
+        ? json([{ instanceKey: "t0000-oasis", displayName: "Oasis Admin" }])
+        : new Response(null, { status: registrationStatus })
+      if (path === accessPath) {
+        if (init?.method === "PUT") {
+          writes.push(init)
+          if (!new Headers(init.headers).has("X-Panda-Mfa-Grant")) {
+            return new Response(JSON.stringify({ operation: "tenant_application_admin.update", targetId: "u-1" }), {
+              status: 403, headers: { "X-Panda-Mfa-Grant-Required": "true" },
+            })
+          }
+          access = { active: true, revision: 8 }
+        }
+        return json(access)
+      }
+      throw new Error("unexpected request: " + path)
+    })
+    vi.stubGlobal("fetch", fetchMock)
+    render(<Providers initialEntries={["/?user=u-1"]}><UsersPage /></Providers>)
+    return { fetchMock, writes }
+  }
+
+  it("confirms the selection in account details and replays the same payload after MFA", async () => {
+    const { writes } = setup(200)
+    const user = userEvent.setup()
+    await user.selectOptions(await screen.findByRole("combobox", { name: "应用" }), "t0000-oasis")
+    await user.click(await screen.findByRole("button", { name: "授予权限" }))
+    expect(writes).toHaveLength(0)
+    await user.click(screen.getByRole("button", { name: "确认授予" }))
+
+    await waitFor(() => expect(currentGrant()?.targetId).toBe("u-1"))
+    expect(writes).toHaveLength(1)
+    expect(new Headers(writes[0].headers).get("X-XSRF-Token")).toBe("csrf-token")
+    expect(JSON.parse(String(writes[0].body))).toEqual({
+      active: true, expectedRevision: 7, operationId: expect.any(String),
+    })
+    act(() => resolveGrant("test-app-admin-grant"))
+
+    expect(await screen.findByRole("button", { name: "撤销权限" })).toBeEnabled()
+    expect(writes).toHaveLength(2)
+    expect(writes[1].body).toBe(writes[0].body)
+    expect(new Headers(writes[1].headers).get("X-Panda-Mfa-Grant")).toBe("test-app-admin-grant")
+  })
+
+  it.each([403, 404])("keeps account details usable when the application list returns %s", async status => {
+    const { fetchMock, writes } = setup(status)
+    await screen.findByText("账号详情 · alice")
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(applicationsPath, expect.anything()))
+    expect(screen.queryByRole("heading", { name: "应用管理员权限" })).not.toBeInTheDocument()
+    expect(writes).toHaveLength(0)
+  })
+})

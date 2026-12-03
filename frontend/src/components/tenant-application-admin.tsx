@@ -6,7 +6,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
-import { ApiError, serverError } from "@/lib/api"
+import { ApiError, apiGet, apiSend, serverError } from "@/lib/api"
 import { useI18n } from "@/lib/i18n"
 
 type Registration = { instanceKey: string; displayName: string }
@@ -17,6 +17,45 @@ type Props = {
   apps: Registration[]
   read: (instanceKey: string, subject: string) => Promise<Access>
   change: (instanceKey: string, subject: string, request: AccessChange) => Promise<unknown>
+}
+
+const applicationAdminPath = "/admin/api/tenant-application-admin/apps"
+
+function accountAccessPath(instanceKey: string, subject: string) {
+  return applicationAdminPath + "/" + encodeURIComponent(instanceKey) + "/accounts/" + encodeURIComponent(subject)
+}
+
+async function readApplicationAccess(instanceKey: string, subject: string): Promise<Access> {
+  const access = await apiGet<Partial<Access> | null>(accountAccessPath(instanceKey, subject))
+  if (typeof access?.active !== "boolean" || typeof access.revision !== "number" ||
+      !Number.isSafeInteger(access.revision) || access.revision < 0) {
+    throw new Error("服务返回了无效响应。")
+  }
+  return { active: access.active, revision: access.revision }
+}
+
+function updateApplicationAccess(instanceKey: string, subject: string, request: AccessChange) {
+  return apiSend("PUT", accountAccessPath(instanceKey, subject), request)
+}
+
+export function AccountApplicationAccess({ account }: Pick<Props, "account">) {
+  const registrations = useQuery({
+    queryKey: ["admin", "tenant-application-admin", "apps"],
+    queryFn: () => apiGet<Registration[]>(applicationAdminPath),
+    retry: false,
+  })
+  const apps = registrations.data
+  if (registrations.isError || !Array.isArray(apps) || apps.length === 0 ||
+      apps.some(app => typeof app?.instanceKey !== "string" || !app.instanceKey.trim() ||
+        app.instanceKey === "." || app.instanceKey === ".." ||
+        typeof app.displayName !== "string" || !app.displayName.trim()) ||
+      new Set(apps.map(app => app.instanceKey)).size !== apps.length) return null
+
+  return (
+    <div className="sm:col-span-2">
+      <TenantApplicationAdmin account={account} apps={apps} read={readApplicationAccess} change={updateApplicationAccess} />
+    </div>
+  )
 }
 
 export default function TenantApplicationAdmin(props: Props) {
