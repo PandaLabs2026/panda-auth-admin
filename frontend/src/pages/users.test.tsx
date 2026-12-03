@@ -360,9 +360,16 @@ describe("tenant application administrator access", () => {
         if (init?.method === "PUT") {
           writes.push(init)
           if (!new Headers(init.headers).has("X-Panda-Mfa-Grant")) {
-            return new Response(JSON.stringify({ operation: "tenant_application_admin.update", targetId: "u-1" }), {
-              status: 403, headers: { "X-Panda-Mfa-Grant-Required": "true" },
-            })
+            const body = JSON.parse(String(init.body))
+            return new Response(JSON.stringify({
+              operation: "admin.tenant.update-application-admin",
+              targetId: "u-1",
+              passwordRequired: true,
+              parameters: {
+                tenant: "t0000", instanceKey: "t0000-oasis", active: String(body.active),
+                expectedRevision: String(body.expectedRevision), operationId: body.operationId,
+              },
+            }), { status: 403, headers: { "X-Panda-Mfa-Grant-Required": "true" } })
           }
           access = { active: true, revision: 8 }
         }
@@ -383,7 +390,12 @@ describe("tenant application administrator access", () => {
     expect(writes).toHaveLength(0)
     await user.click(screen.getByRole("button", { name: "确认授予" }))
 
-    await waitFor(() => expect(currentGrant()?.targetId).toBe("u-1"))
+    await waitFor(() => expect(currentGrant()).toMatchObject({
+      operation: "admin.tenant.update-application-admin",
+      targetId: "u-1",
+      passwordRequired: true,
+      parameters: { tenant: "t0000", instanceKey: "t0000-oasis", active: "true", expectedRevision: "7" },
+    }))
     expect(writes).toHaveLength(1)
     expect(new Headers(writes[0].headers).get("X-XSRF-Token")).toBe("csrf-token")
     expect(JSON.parse(String(writes[0].body))).toEqual({

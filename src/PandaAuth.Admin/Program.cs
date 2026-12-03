@@ -700,6 +700,43 @@ app.MapPut("/admin/api/tenant-totp-policy", (HttpContext ctx, AdminApiProxy prox
     => WithAntiforgeryAsync(ctx, async () => await proxy.ForwardAsync(
         PandaAuthAdminApi.TenantTotpPolicy, HttpMethod.Put, await ReadJsonBodyAsync(ctx))));
 
+async Task<IResult> ForwardTenantApplicationAdminAccountAsync(
+    HttpContext context, AdminApiProxy proxy, string instanceKey, string subject, HttpMethod method)
+{
+    string path;
+    try
+    {
+        path = PandaAuthAdminApi.TenantApplicationAdminAccount(
+            NormalizeRouteValue(instanceKey), NormalizeRouteValue(subject));
+    }
+    catch (ArgumentException)
+    {
+        return Results.BadRequest();
+    }
+
+    var body = method == HttpMethod.Put ? await ReadJsonBodyAsync(context) : null;
+    return await proxy.ForwardAsync(path, method, body, context.RequestAborted, allowLegacyBareMfaChallenge: false);
+}
+
+var tenantApplicationAdminRoutes = app.MapGroup("/admin/api/tenant-application-admin/apps");
+tenantApplicationAdminRoutes.AddEndpointFilter((context, next) =>
+{
+    context.HttpContext.Response.Headers.CacheControl = "no-store";
+    return next(context);
+});
+tenantApplicationAdminRoutes.MapGet("", (HttpContext context, AdminApiProxy proxy)
+    => proxy.ForwardAsync(PandaAuthAdminApi.TenantApplicationAdminApps, HttpMethod.Get,
+        cancellationToken: context.RequestAborted, allowLegacyBareMfaChallenge: false));
+
+tenantApplicationAdminRoutes.MapGet("/{instanceKey}/accounts/{subject}",
+    (HttpContext context, AdminApiProxy proxy, string instanceKey, string subject)
+        => ForwardTenantApplicationAdminAccountAsync(context, proxy, instanceKey, subject, HttpMethod.Get));
+
+tenantApplicationAdminRoutes.MapPut("/{instanceKey}/accounts/{subject}",
+    (HttpContext context, AdminApiProxy proxy, string instanceKey, string subject)
+        => WithAntiforgeryAsync(context,
+            () => ForwardTenantApplicationAdminAccountAsync(context, proxy, instanceKey, subject, HttpMethod.Put)));
+
 app.MapGet("/admin/api/users", (HttpContext ctx, AdminApiProxy proxy)
     => proxy.ForwardAsync(PandaAuthAdminApi.Users + ctx.Request.QueryString.Value, HttpMethod.Get));
 
