@@ -1,3 +1,4 @@
+import { AccountApplicationAccess } from "@/components/tenant-application-admin"
 import TenantTotpPolicy from "@/components/tenant-totp-policy"
 import { useAuthLeaveGuard } from "@/components/patterns/auth/context"
 import { useCallback, useEffect, useRef, useState } from "react"
@@ -761,6 +762,9 @@ export default function UsersPage() {
             <p className="sm:col-span-2">
               {t("身份标识：")}<code className="rounded bg-muted px-1.5 py-0.5 text-xs">{detail.id}</code>
             </p>
+            {detail.status !== 2 && (
+              <AccountApplicationAccess account={{ subject: detail.id, displayName: detail.userName }} />
+            )}
             <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
               <span>{t("角色：")}</span>
               {detail.roles.length > 0 ? (

@@ -80,17 +80,22 @@ public class RouteGuardTests
         /// <summary>上游记录桩：记录真实发出的请求 URI，回固定 200 JSON。</summary>
         public sealed class RecordingHandler : HttpMessageHandler
         {
-            private readonly List<Uri> _requests = [];
+            public sealed record CapturedRequest(Uri Uri, HttpMethod Method, string? Body, string? MfaGrant);
+            private readonly List<CapturedRequest> _requests = [];
 
-            public IReadOnlyList<Uri> Requests => _requests;
+            public IReadOnlyList<CapturedRequest> Requests => _requests;
+            public Func<CapturedRequest, HttpResponseMessage>? Respond { get; set; }
 
-            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             {
-                _requests.Add(request.RequestUri!);
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                var body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
+                var grant = request.Headers.TryGetValues("X-Panda-Mfa-Grant", out var values) ? values.Single() : null;
+                var captured = new CapturedRequest(request.RequestUri!, request.Method, body, grant);
+                _requests.Add(captured);
+                return Respond?.Invoke(captured) ?? new HttpResponseMessage(HttpStatusCode.OK)
                 {
                     Content = new StringContent("""{"items":[],"total":0,"page":1,"pageSize":20}""", Encoding.UTF8, "application/json"),
-                });
+                };
             }
         }
 
@@ -187,13 +192,109 @@ public class RouteGuardTests
         using var response = await client.GetAsync("/admin/api/users/u%2F1%3Fx%3D1%2F..%2Fevil/claims");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var upstream = Assert.Single(factory.Spy.Requests);
+        var upstream = Assert.Single(factory.Spy.Requests).Uri;
         Assert.EndsWith(
             "/admin-api/claims/users/u%2F1%3Fx%3D1%2F..%2Fevil",
             upstream.AbsolutePath,
             StringComparison.Ordinal);
         // 原路由值里的 ?x=1 不得在上游以 query 形态出现——整段保持转义后的单一路径段。
         Assert.Equal(string.Empty, upstream.Query);
+    }
+
+    [Fact]
+    public async Task TenantApplicationAdminReadsForwardOnlyTheSharedPaths()
+    {
+        using var factory = new ProxySpyFactory();
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("Cookie", "PandaAuth.Admin=" + factory.MintSessionCookie());
+
+        using var applications = await client.GetAsync("/admin/api/tenant-application-admin/apps");
+        using var account = await client.GetAsync(
+            "/admin/api/tenant-application-admin/apps/app%2Fchild/accounts/user%2Fchild%3Fx%3D1");
+
+        Assert.Equal(HttpStatusCode.OK, applications.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, account.StatusCode);
+        Assert.Collection(factory.Spy.Requests,
+            request =>
+            {
+                Assert.Equal(HttpMethod.Get, request.Method);
+                Assert.Equal(PandaAuthAdminApi.TenantApplicationAdminApps, request.Uri.AbsolutePath);
+            },
+            request =>
+            {
+                Assert.Equal(HttpMethod.Get, request.Method);
+                Assert.Equal(PandaAuthAdminApi.TenantApplicationAdminAccount("app/child", "user/child?x=1"), request.Uri.AbsolutePath);
+                Assert.Empty(request.Uri.Query);
+            });
+    }
+
+    [Fact]
+    public async Task TenantApplicationAdminChangeRequiresAntiforgeryAndForwardsMfaProof()
+    {
+        using var factory = new ProxySpyFactory();
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("Cookie", "PandaAuth.Admin=" + factory.MintSessionCookie());
+        const string route = "/admin/api/tenant-application-admin/apps/t0000-oasis/accounts/user-1";
+        const string body = """{"active":false,"expectedRevision":0,"operationId":"10000000-0000-4000-8000-000000000001"}""";
+
+        using var denied = await client.PutAsync(route, new StringContent(body, Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.BadRequest, denied.StatusCode);
+        Assert.Empty(factory.Spy.Requests);
+
+        var antiforgery = await client.GetFromJsonAsync<AntiforgeryResponse>("/admin/api/antiforgery");
+        Assert.NotNull(antiforgery);
+        using var change = new HttpRequestMessage(HttpMethod.Put, route)
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json"),
+        };
+        change.Headers.Add("X-XSRF-Token", antiforgery.Token);
+        change.Headers.Add("X-Panda-Mfa-Grant", "10000000-0000-4000-8000-000000000002");
+        using var accepted = await client.SendAsync(change);
+
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        var upstream = Assert.Single(factory.Spy.Requests);
+        Assert.Equal(HttpMethod.Put, upstream.Method);
+        Assert.Equal(PandaAuthAdminApi.TenantApplicationAdminAccount("t0000-oasis", "user-1"), upstream.Uri.AbsolutePath);
+        Assert.Equal(body, upstream.Body);
+        Assert.Equal("10000000-0000-4000-8000-000000000002", upstream.MfaGrant);
+    }
+
+    [Fact]
+    public async Task TenantApplicationAdminDistinguishesPermissionDenialFromAnExplicitGrantChallenge()
+    {
+        using var factory = new ProxySpyFactory();
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("Cookie", "PandaAuth.Admin=" + factory.MintSessionCookie());
+        factory.Spy.Respond = request =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.Forbidden);
+            if (request.Method == HttpMethod.Put)
+                response.Content = new StringContent(
+                    """{"mfaGrantRequired":true,"operation":"admin.tenant.update-application-admin","targetId":"user-1","passwordRequired":true}""",
+                    Encoding.UTF8, "application/json");
+            return response;
+        };
+
+        using var denied = await client.GetAsync("/admin/api/tenant-application-admin/apps");
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.False(denied.Headers.Contains("X-Panda-Mfa-Required"));
+        Assert.False(denied.Headers.Contains("X-Panda-Mfa-Grant-Required"));
+        Assert.True(denied.Headers.CacheControl?.NoStore);
+
+        var antiforgery = await client.GetFromJsonAsync<AntiforgeryResponse>("/admin/api/antiforgery");
+        Assert.NotNull(antiforgery);
+        using var change = new HttpRequestMessage(HttpMethod.Put, "/admin/api/tenant-application-admin/apps/t0000-oasis/accounts/user-1")
+        {
+            Content = new StringContent("{}", Encoding.UTF8, "application/json"),
+        };
+        change.Headers.Add("X-XSRF-Token", antiforgery.Token);
+        using var challenge = await client.SendAsync(change);
+
+        Assert.Equal(HttpStatusCode.Forbidden, challenge.StatusCode);
+        Assert.Equal("true", Assert.Single(challenge.Headers.GetValues("X-Panda-Mfa-Grant-Required")));
+        Assert.False(challenge.Headers.Contains("X-Panda-Mfa-Required"));
+        Assert.True(challenge.Headers.CacheControl?.NoStore);
+        Assert.Contains("admin.tenant.update-application-admin", await challenge.Content.ReadAsStringAsync());
     }
 
     [Fact]

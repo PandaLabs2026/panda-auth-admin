@@ -91,7 +91,8 @@ public sealed class AdminApiProxy(
         string pathWithQuery,
         HttpMethod method,
         string? jsonBody = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool allowLegacyBareMfaChallenge = true)
     {
         var context = httpContextAccessor.HttpContext
             ?? throw new InvalidOperationException("AdminApiProxy 只能在请求上下文内使用。");
@@ -128,10 +129,10 @@ public sealed class AdminApiProxy(
                 }
 
                 using var second = await SendAsync(httpClient, pathWithQuery, method, jsonBody, refreshed, context, cancellationToken);
-                return await ToResultAsync(second, cancellationToken);
+                return await ToResultAsync(second, cancellationToken, allowLegacyBareMfaChallenge);
             }
 
-            return await ToResultAsync(first, cancellationToken);
+            return await ToResultAsync(first, cancellationToken, allowLegacyBareMfaChallenge);
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
         {
@@ -328,7 +329,8 @@ public sealed class AdminApiProxy(
         }
     }
 
-    private static async Task<IResult> ToResultAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    private static async Task<IResult> ToResultAsync(
+        HttpResponseMessage response, CancellationToken cancellationToken, bool allowLegacyBareMfaChallenge)
     {
         var contentType = response.Content.Headers.ContentType?.ToString() ?? "application/json";
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
@@ -338,7 +340,7 @@ public sealed class AdminApiProxy(
         // X-Panda-Mfa-Required: true 供前端精确跳转；带明确 JSON 错误描述的 403 走普通错误展示。
         // 当前 Server 明确返回 mfaRequired；仍保留空体 403 的兼容分支，避免依赖升级同步。
         // 旧式裸 Forbid() 也可能被默认 Cookie 方案转换为 302，本分支不能修正这种重定向。
-        var mfaRequired = response.StatusCode == HttpStatusCode.Forbidden && IsMfaGate(body);
+        var mfaRequired = response.StatusCode == HttpStatusCode.Forbidden && IsMfaGate(body, allowLegacyBareMfaChallenge);
         // 操作授权门禁（AUTH-DELIVERY-002）：403 且响应体带 mfaGrantRequired 真标记——
         // 与 amr step-up 的 mfaRequired 不同标记，前端弹页内 TOTP(+密码)授权对话框而非整页跳转。
         var grantRequired = response.StatusCode == HttpStatusCode.Forbidden && IsGrantGate(body);
@@ -372,11 +374,11 @@ public sealed class AdminApiProxy(
     /// 也会被引去 step-up——重认证后自然回到正确状态。带 JSON 错误体却无标记的 403 一定是
     /// 明确描述过的失败（未来的权限拒绝形态），如实展示。</para>
     /// </remarks>
-    private static bool IsMfaGate(string body)
+    private static bool IsMfaGate(string body, bool allowLegacyBareMfaChallenge)
     {
         if (string.IsNullOrWhiteSpace(body))
         {
-            return true;
+            return allowLegacyBareMfaChallenge;
         }
 
         try
