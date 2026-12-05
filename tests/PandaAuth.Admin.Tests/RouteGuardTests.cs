@@ -264,6 +264,29 @@ public class RouteGuardTests
         Assert.Null(factory.Spy.Requests[2].Host);
     }
 
+    [Theory]
+    [InlineData("accounts")]
+    [InlineData("operations")]
+    public async Task TenantApplicationAdminListsPreservePageAndCanonicalHost(string section)
+    {
+        using var factory = new ProxySpyFactory(useTenantRouting: true);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://t0000-auth.pandacloud.cc/"),
+        });
+        client.DefaultRequestHeaders.Add("Cookie", "PandaAuth.Admin=" + factory.MintSessionCookie());
+
+        using var response = await client.GetAsync("/admin/api/tenant-application-admin/apps/app%2Fdeceptive/" + section + "?page=2&pageSize=1");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var request = Assert.Single(factory.Spy.Requests);
+        Assert.Equal(section == "accounts"
+            ? PandaAuthAdminApi.TenantApplicationAdminAccounts("app/deceptive")
+            : PandaAuthAdminApi.TenantApplicationAdminOperations("app/deceptive"), request.Uri.AbsolutePath);
+        Assert.Equal("?page=2&pageSize=1", request.Uri.Query);
+        Assert.Equal("t0000-auth.pandacloud.cc", request.Host);
+    }
+
     [Fact]
     public async Task TenantApplicationAdminRejectsAnotherTenantHost()
     {

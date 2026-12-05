@@ -1,3 +1,5 @@
+import ContextPanel from "@/components/patterns/ContextPanel"
+import { useObjectPanelNavigation } from "@/components/object-panel-navigation"
 import { useAuthLeaveGuard } from "@/components/patterns/auth/context"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useSearchParams } from "react-router"
@@ -36,15 +38,22 @@ function toUserMessage(cause: unknown): Error {
 export default function RolesPage() {
   const { t } = useI18n()
   const queryClient = useQueryClient()
-  const [claimDraft, setClaimDraft] = useState<ClaimRequest>(EMPTY_CLAIM)
   const [claimsBusy, setClaimsBusy] = useState(false)
-  useAuthLeaveGuard(JSON.stringify(claimDraft) !== JSON.stringify(EMPTY_CLAIM), "未保存的角色声明")
   useAuthLeaveGuard(claimsBusy, "进行中的角色操作")
   const [searchParams, setSearchParams] = useSearchParams()
 
   const query = searchParams.get("q") ?? ""
   const page = Math.max(1, Number(searchParams.get("page") ?? "1") || 1)
   const roleId = searchParams.get("role")
+  const [claimState, setClaimState] = useState({ roleId, draft: EMPTY_CLAIM })
+  if (claimState.roleId !== roleId) setClaimState({ roleId, draft: EMPTY_CLAIM })
+  const claimDraft = claimState.roleId === roleId ? claimState.draft : EMPTY_CLAIM
+  const setClaimDraft = useCallback((draft: ClaimRequest) => setClaimState({ roleId, draft }), [roleId])
+  const dirty = JSON.stringify(claimDraft) !== JSON.stringify(EMPTY_CLAIM)
+  useAuthLeaveGuard(dirty, "未保存的角色声明")
+  const rolesById = useRef(new Map<string, HTMLButtonElement>())
+  const returnFocusRef = useRef<HTMLElement | null>(null)
+
 
   const updateParams = useCallback(
     (patch: Record<string, string | null>, options?: { replace?: boolean }) => {
@@ -64,6 +73,14 @@ export default function RolesPage() {
   )
 
   const pageSize = 20
+
+  const panelGuard = useObjectPanelNavigation({
+    selectionParam: "role", open: roleId !== null, dirty, saving: claimsBusy,
+    onClose: () => updateParams({ role: null }),
+  })
+  useEffect(() => {
+    if (roleId) returnFocusRef.current = rolesById.current.get(roleId) ?? null
+  }, [roleId])
 
   // 读侧经 useQuery(P3 迁移):目录键=[page,q],Claims 键=[roleId];键语义取代乱序守卫。
   const listQuery = useQuery({
@@ -94,7 +111,7 @@ export default function RolesPage() {
     if (!roleId || !claimsQuery.data) return
     const saved = consumeDraft<{ roleId: string; draft: ClaimRequest }>("roles.claim")
     if (saved && saved.roleId === roleId) setClaimDraft(saved.draft)
-  }, [roleId, claimsQuery.data])
+  }, [roleId, claimsQuery.data, setClaimDraft])
 
   // 选中的角色从目录里消失(搜索过滤/数据变更):清参数收起面板,旧 Claims 缓存随之作废。
   useEffect(() => {
@@ -173,6 +190,7 @@ export default function RolesPage() {
             {(result?.items ?? []).map((role) => (
               <Button
                 key={role.id}
+                ref={node => { if (node) rolesById.current.set(role.id, node); else rolesById.current.delete(role.id) }}
                 variant={roleId === role.id ? "default" : "outline"}
                 disabled={claimsBusy}
                 onClick={() => updateParams({ role: role.id })}
@@ -187,7 +205,7 @@ export default function RolesPage() {
         </CardContent>
       </Card>
 
-      <div className="flex items-center justify-between text-sm">
+      <div className="flex flex-wrap items-center gap-3 text-sm">
         <span className="text-muted-foreground">{t("第 {page} / {totalPages} 页", { page, totalPages })}</span>
         <div className="space-x-2">
           <Button
@@ -209,10 +227,12 @@ export default function RolesPage() {
         </div>
       </div>
 
-      {roleId && (
-        <Card>
+      <ContextPanel closeLabel={t("关闭")} open={roleId !== null} guard={panelGuard} objectId={roleId ?? undefined}
+        title={t("自定义 Claims · {name}", { name: result?.items.find(role => role.id === roleId)?.name ?? roleId ?? "" })}
+        returnFocusRef={returnFocusRef}
+        status={claimsBusy ? "saving" : claimsError ? "error" : claimsLoading ? "loading" : "ready"}>
+        {roleId && <Card>
           <CardHeader>
-            <CardTitle className="text-base">{t("自定义 Claims · {name}", { name: result?.items.find((role) => role.id === roleId)?.name ?? roleId })}</CardTitle>
             <CardDescription>{t("仅允许 panda: 命名空间；添加和删除需验证认证器验证码与当前密码。")}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -262,8 +282,8 @@ export default function RolesPage() {
               </div>
             )}
           </CardContent>
-        </Card>
-      )}
+        </Card>}
+      </ContextPanel>
     </div>
   )
 }

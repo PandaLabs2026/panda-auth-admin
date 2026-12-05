@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useLocation, useNavigationType, useSearchParams } from "react-router"
 import { useQuery } from "@tanstack/react-query"
-import { XIcon } from "lucide-react"
 
 import SemanticBadge from "@/components/semantic-badge"
 import ContextPanel from "@/components/patterns/ContextPanel"
@@ -297,9 +296,7 @@ export default function AuditPage() {
         </CardContent>
       </Card>
 
-      <ContextPanel open={selected !== null} guard={panelGuard} title={t("日志详情")} objectId={selected ? String(selected.entry.id) : undefined} returnFocusRef={returnFocusRef}
-        className="[&_button[aria-label='关闭面板']]:hidden"
-        headerActions={<Button variant="ghost" size="icon-sm" aria-label={t("关闭")} onClick={() => panelGuard.requestClose("close-button")}><XIcon aria-hidden="true" /></Button>}>
+      <ContextPanel closeLabel={t("关闭")} open={selected !== null} guard={panelGuard} title={t("日志详情")} objectId={selected ? String(selected.entry.id) : undefined} returnFocusRef={returnFocusRef}>
         {selected && <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-3 text-sm break-words">
           <dt className="text-muted-foreground">{t("时间")}</dt><dd>{new Date(selected.entry.createdAt).toLocaleString()}</dd>
           <dt className="text-muted-foreground">{t(selected.kind === "login" ? "用户" : "操作者")}</dt><dd>{selected.kind === "login" ? selected.entry.userName : selected.entry.actorUserName ?? selected.entry.actorUserId}</dd>
@@ -309,7 +306,7 @@ export default function AuditPage() {
         </dl>}
       </ContextPanel>
 
-      <div className="flex items-center justify-between text-sm">
+      <div className="flex flex-wrap items-center gap-3 text-sm">
         <span className="text-muted-foreground">
           {t("第 {page} / {totalPages} 页", { page, totalPages })}
         </span>

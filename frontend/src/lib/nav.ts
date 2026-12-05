@@ -10,5 +10,6 @@ export const NAV = [
   { to: "/users", label: "用户管理", desc: "建号 / 角色 / 冻结 / 解锁 / 资料 / 2FA / 注销 / 重置密码", icon: UsersIcon },
   { to: "/roles", label: "角色管理", desc: "角色目录与自定义 Claims", icon: ShieldCheckIcon },
   { to: "/clients", label: "客户端管理", desc: "回调白名单 / scope / 密钥轮换", icon: KeyRoundIcon },
+  { to: "/application-admins", label: "应用管理员", desc: "按应用管理管理员授权", icon: ShieldCheckIcon },
   { to: "/audit", label: "审计查询", desc: "登录日志与管理操作日志(只读)", icon: ScrollTextIcon },
 ] as const

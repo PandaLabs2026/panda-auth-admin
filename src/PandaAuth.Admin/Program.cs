@@ -740,6 +740,29 @@ tenantApplicationAdminRoutes.MapGet("", (HttpContext context, AdminApiProxy prox
         cancellationToken: context.RequestAborted, allowLegacyBareMfaChallenge: false,
         upstreamHost: TenantApplicationAdminUpstreamHost(context)));
 
+async Task<IResult> ForwardTenantApplicationAdminListAsync(
+    HttpContext context, AdminApiProxy proxy, string instanceKey, Func<string, string> buildPath)
+{
+    string path;
+    try
+    {
+        path = buildPath(NormalizeRouteValue(instanceKey));
+    }
+    catch (ArgumentException)
+    {
+        return Results.BadRequest();
+    }
+
+    return await proxy.ForwardAsync(path + context.Request.QueryString.Value, HttpMethod.Get,
+        cancellationToken: context.RequestAborted, allowLegacyBareMfaChallenge: false,
+        upstreamHost: TenantApplicationAdminUpstreamHost(context));
+}
+
+tenantApplicationAdminRoutes.MapGet("/{instanceKey}/accounts", (HttpContext context, AdminApiProxy proxy, string instanceKey)
+    => ForwardTenantApplicationAdminListAsync(context, proxy, instanceKey, PandaAuthAdminApi.TenantApplicationAdminAccounts));
+tenantApplicationAdminRoutes.MapGet("/{instanceKey}/operations", (HttpContext context, AdminApiProxy proxy, string instanceKey)
+    => ForwardTenantApplicationAdminListAsync(context, proxy, instanceKey, PandaAuthAdminApi.TenantApplicationAdminOperations));
+
 tenantApplicationAdminRoutes.MapGet("/{instanceKey}/accounts/{subject}",
     (HttpContext context, AdminApiProxy proxy, string instanceKey, string subject)
         => ForwardTenantApplicationAdminAccountAsync(context, proxy, instanceKey, subject, HttpMethod.Get));

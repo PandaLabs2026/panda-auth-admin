@@ -1,3 +1,5 @@
+import ContextPanel from "@/components/patterns/ContextPanel"
+import { useObjectPanelNavigation } from "@/components/object-panel-navigation"
 import { useAuthLeaveGuard } from "@/components/patterns/auth/context"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useSearchParams } from "react-router"
@@ -45,6 +47,7 @@ export default function ClientsPage() {
   const queryClient = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
   const clientId = searchParams.get("client") || null
+  const fullConfiguration = Boolean(clientId) && searchParams.get("configuration") === "1"
   const page = positiveInteger(searchParams.get("page"), 1, 2_147_483_647)
   const pageSize = positiveInteger(searchParams.get("pageSize"), 20, 50)
 
@@ -96,12 +99,28 @@ export default function ClientsPage() {
   const optionsError = optionsQuery.error ? serverError(optionsQuery.error) : null
   const hydratedClient = useRef<string | null>(null)
   const selected = (clientId ? detailQuery.data : undefined) ?? null
-  useAuthLeaveGuard(Boolean(selected) && (redirectUris !== selected!.redirectUris.join("\n") ||
-    postLogoutUris !== selected!.postLogoutRedirectUris.join("\n") ||
-    JSON.stringify([...permissions].sort()) !== JSON.stringify([...selected!.permissions].sort())), "未保存的客户端配置")
+  const clientsById = useRef(new Map<string, HTMLButtonElement>())
+  const returnFocusRef = useRef<HTMLElement | null>(null)
+  const dirty = Boolean(selected && hydratedClient.current === selected.clientId && (
+    redirectUris !== selected.redirectUris.join("\n") ||
+    postLogoutUris !== selected.postLogoutRedirectUris.join("\n") ||
+    JSON.stringify([...permissions].sort()) !== JSON.stringify([...selected.permissions].sort())))
+  useAuthLeaveGuard(dirty, "未保存的客户端配置")
   useAuthLeaveGuard(busy, "进行中的客户端操作")
+  const panelGuard = useObjectPanelNavigation({
+    selectionParam: "client", modeParam: "configuration", open: clientId !== null, dirty, saving: busy,
+    onClose: () => updateParams({ client: null, configuration: null }),
+    onDiscard: () => {
+      if (!selected) return
+      setRedirectUris(selected.redirectUris.join("\n"))
+      setPostLogoutUris(selected.postLogoutRedirectUris.join("\n"))
+      setPermissions(new Set(selected.permissions))
+    },
+  })
+  useEffect(() => {
+    if (clientId) returnFocusRef.current = clientsById.current.get(clientId) ?? null
+  }, [clientId, fullConfiguration])
   const detailError = detailQuery.error ? serverError(detailQuery.error) : null
-  const shownError = detailError
   const totalPages = list ? Math.max(1, Math.ceil(list.total / pageSize)) : 1
 
   useEffect(() => {
@@ -190,7 +209,10 @@ export default function ClientsPage() {
   return (
     <div className="space-y-6">
       {listError && <p role="alert" className="text-destructive">{listError}</p>}
-      {shownError && <p role="alert" className="text-destructive">{shownError}</p>}
+      {fullConfiguration && <>
+        <Button variant="outline" onClick={() => updateParams({ configuration: null })} disabled={busy}>{t("返回客户端列表")}</Button>
+        {detailError && <p role="alert" className="text-destructive">{detailError}</p>}
+      </>}
       {isFirstParty && (
         <p role="status" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning">
           {t("第一方/平台客户端由部署流程维护，管理台只读。")}
@@ -207,69 +229,93 @@ export default function ClientsPage() {
         </div>
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">{t("客户端（{total}）", { total: list?.total ?? (listError ? "—" : "…") })}</CardTitle>
-          <CardDescription>{t("点击查看与编辑；机密客户端（confidential）持有密钥，公共客户端（public）依赖 PKCE。")}</CardDescription>
-        </CardHeader>
-        <CardContent className="overflow-x-auto p-0">
-          <Table className="min-w-[48rem] text-sm">
-            <TableHeader>
-              <TableRow className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
-                <TableHead className="px-4 py-3 font-medium">Client ID</TableHead>
-                <TableHead className="px-4 py-3 font-medium">{t("名称")}</TableHead>
-                <TableHead className="px-4 py-3 font-medium">{t("类型")}</TableHead>
-                <TableHead className="px-4 py-3 font-medium">{t("授权方式")}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {(list?.items ?? []).map((client) => (
-                <TableRow
-                  key={client.clientId}
-                  className={`cursor-pointer border-b last:border-0 hover:bg-muted/20 ${clientId === client.clientId ? "bg-primary/5" : ""}`}
-                  onClick={() => updateParams({ client: client.clientId })}
-                >
-                  <TableCell className="px-4 py-3 font-mono text-xs">{client.clientId}</TableCell>
-                  <TableCell className="px-4 py-3">{client.displayName ?? "—"}</TableCell>
-                  <TableCell className="px-4 py-3 text-muted-foreground">{client.clientType}</TableCell>
-                  <TableCell className="px-4 py-3 text-muted-foreground">{client.consentType}</TableCell>
+      {!fullConfiguration && <>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">{t("客户端（{total}）", { total: list?.total ?? (listError ? "—" : "…") })}</CardTitle>
+            <CardDescription>{t("点击查看与编辑；机密客户端（confidential）持有密钥，公共客户端（public）依赖 PKCE。")}</CardDescription>
+          </CardHeader>
+          <CardContent className="overflow-x-auto p-0">
+            <Table className="min-w-[48rem] text-sm">
+              <TableHeader>
+                <TableRow className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
+                  <TableHead className="px-4 py-3 font-medium">Client ID</TableHead>
+                  <TableHead className="px-4 py-3 font-medium">{t("名称")}</TableHead>
+                  <TableHead className="px-4 py-3 font-medium">{t("类型")}</TableHead>
+                  <TableHead className="px-4 py-3 font-medium">{t("授权方式")}</TableHead>
                 </TableRow>
-              ))}
-              {/* 加载与空态区分(#31):此前 clients 表既无加载态也无空态。 */}
-              {!list && !listError && (
-                <TableRow>
-                  <TableCell colSpan={4} className="px-4 py-8 text-center text-muted-foreground">
-                    {t("正在加载…")}
-                  </TableCell>
-                </TableRow>
-              )}
-              {list && list.items.length === 0 && (
-                <TableRow>
-                  <TableCell colSpan={4} className="px-4 py-8 text-center text-muted-foreground">
-                    {t("没有客户端")}
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
+              </TableHeader>
+              <TableBody>
+                {(list?.items ?? []).map((client) => (
+                  <TableRow
+                    key={client.clientId}
+                    className={`border-b last:border-0 hover:bg-muted/20 ${clientId === client.clientId ? "bg-primary/5" : ""}`}
+                  >
+                    <TableCell className="px-4 py-3 font-mono text-xs">
+                      <button type="button" className="text-left underline-offset-4 hover:underline focus-visible:outline-2"
+                        ref={node => { if (node) clientsById.current.set(client.clientId, node); else clientsById.current.delete(client.clientId) }}
+                        onClick={() => updateParams({ client: client.clientId, configuration: null })}>{client.clientId}</button>
+                    </TableCell>
+                    <TableCell className="px-4 py-3">{client.displayName ?? "—"}</TableCell>
+                    <TableCell className="px-4 py-3 text-muted-foreground">{client.clientType}</TableCell>
+                    <TableCell className="px-4 py-3 text-muted-foreground">{client.consentType}</TableCell>
+                  </TableRow>
+                ))}
+                {/* 加载与空态区分(#31):此前 clients 表既无加载态也无空态。 */}
+                {!list && !listError && (
+                  <TableRow>
+                    <TableCell colSpan={4} className="px-4 py-8 text-center text-muted-foreground">
+                      {t("正在加载…")}
+                    </TableCell>
+                  </TableRow>
+                )}
+                {list && list.items.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={4} className="px-4 py-8 text-center text-muted-foreground">
+                      {t("没有客户端")}
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
 
-      <div className="flex items-center justify-between text-sm">
-        <span className="text-muted-foreground">{t("第 {page} / {totalPages} 页", { page, totalPages: list ? totalPages : "…" })}</span>
-        <div className="space-x-2">
-          <Button variant="outline" size="sm" disabled={page <= 1}
-            onClick={() => updateParams({ page: String(page - 1), pageSize: String(pageSize) })}>
-            {t("上一页")}
-          </Button>
-          <Button variant="outline" size="sm" disabled={!list || page >= totalPages}
-            onClick={() => updateParams({ page: String(page + 1), pageSize: String(pageSize) })}>
-            {t("下一页")}
-          </Button>
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <span className="text-muted-foreground">{t("第 {page} / {totalPages} 页", { page, totalPages: list ? totalPages : "…" })}</span>
+          <div className="space-x-2">
+            <Button variant="outline" size="sm" disabled={page <= 1}
+              onClick={() => updateParams({ page: String(page - 1), pageSize: String(pageSize) })}>
+              {t("上一页")}
+            </Button>
+            <Button variant="outline" size="sm" disabled={!list || page >= totalPages}
+              onClick={() => updateParams({ page: String(page + 1), pageSize: String(pageSize) })}>
+              {t("下一页")}
+            </Button>
+          </div>
         </div>
-      </div>
+      </>}
 
-      {selected && (
+      <ContextPanel closeLabel={t("关闭")} open={Boolean(clientId) && (!fullConfiguration || panelGuard.confirmOpen)}
+        guard={panelGuard} objectId={clientId ?? undefined}
+        title={selected ? t("回调 / 登出白名单 · {id}", { id: selected.clientId }) : t("客户端管理")}
+        description={selected?.displayName ?? undefined} returnFocusRef={returnFocusRef}
+        status={busy ? "saving" : detailError ? "error" : detailQuery.isPending ? "loading" : "ready"}>
+        {detailError && <p role="alert" className="text-destructive">{detailError}</p>}
+        {detailQuery.isPending && <p role="status">{t("正在加载…")}</p>}
+        {selected && <div className="space-y-3">
+          <dl className="grid grid-cols-[1fr_auto] gap-2 text-sm">
+            <dt>{t("回调白名单")}</dt><dd>{selected.redirectUris.length}</dd>
+            <dt>{t("登出白名单")}</dt><dd>{selected.postLogoutRedirectUris.length}</dd>
+            <dt>{t("权限")}</dt><dd>{selected.permissions.length}</dd>
+          </dl>
+          <Button variant="outline" onClick={() => updateParams({ configuration: "1" })} disabled={busy}>
+            {t("打开完整配置")}
+          </Button>
+        </div>}
+      </ContextPanel>
+
+      {selected && fullConfiguration && (
         <>
           <Card>
             <CardHeader>
