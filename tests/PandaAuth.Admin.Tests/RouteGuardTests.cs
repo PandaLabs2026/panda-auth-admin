@@ -67,7 +67,7 @@ public class RouteGuardTests
     /// 上游 handler 换成记录桩——据此断言「路由值转义后拼出的上游路径」这一 BFF 层行为
     /// （AdminApiProxyTests 只能断言代理本身，覆盖不到 Program.cs 端点处的转义拼装）。
     /// </summary>
-    private sealed class ProxySpyFactory : WebApplicationFactory<Program>
+    private sealed class ProxySpyFactory(bool useTenantRouting = false) : WebApplicationFactory<Program>
     {
         /// <summary>直通 IDataProtector：票据格式器只做序列化/编码，不加密——测试可两侧同构。</summary>
         private sealed class PassThroughProtector : IDataProtector
@@ -80,7 +80,7 @@ public class RouteGuardTests
         /// <summary>上游记录桩：记录真实发出的请求 URI，回固定 200 JSON。</summary>
         public sealed class RecordingHandler : HttpMessageHandler
         {
-            public sealed record CapturedRequest(Uri Uri, HttpMethod Method, string? Body, string? MfaGrant);
+            public sealed record CapturedRequest(Uri Uri, HttpMethod Method, string? Body, string? MfaGrant, string? Host);
             private readonly List<CapturedRequest> _requests = [];
 
             public IReadOnlyList<CapturedRequest> Requests => _requests;
@@ -90,7 +90,7 @@ public class RouteGuardTests
             {
                 var body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
                 var grant = request.Headers.TryGetValues("X-Panda-Mfa-Grant", out var values) ? values.Single() : null;
-                var captured = new CapturedRequest(request.RequestUri!, request.Method, body, grant);
+                var captured = new CapturedRequest(request.RequestUri!, request.Method, body, grant, request.Headers.Host);
                 _requests.Add(captured);
                 return Respond?.Invoke(captured) ?? new HttpResponseMessage(HttpStatusCode.OK)
                 {
@@ -107,6 +107,13 @@ public class RouteGuardTests
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Development");
+            if (useTenantRouting)
+            {
+                builder.UseSetting("Auth:TenantRouting:Enabled", "true");
+                builder.UseSetting("Auth:Issuer", "https://t0000-auth.pandacloud.cc/");
+                builder.UseSetting("Auth:IdpInternalBaseAddress", "http://auth-server:10001/");
+            }
+
             builder.ConfigureServices(services =>
             {
                 // Cross-instance revocation is exercised in SessionStateClientTests; this route test
@@ -143,6 +150,11 @@ public class RouteGuardTests
                 new Claim(PandaAuthClaims.SsoSessionId, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
                 new Claim(AdminSessionLifecycle.StartedAtClaimType, DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture)),
             ], CookieAuthenticationDefaults.AuthenticationScheme, Claims.Name, Claims.Role);
+            if (useTenantRouting)
+            {
+                identity.AddClaim(new Claim(PandaAuthClaims.TenantId, "t0000"));
+                identity.AddClaim(new Claim(PandaAuthClaims.TenantHost, "t0000-auth.pandacloud.cc"));
+            }
             var properties = new AuthenticationProperties();
             if (administrationResource) properties.Items[SessionTokens.AdminResourceProperty] = PandaAuthAdminApi.Scope;
             properties.StoreTokens(
@@ -229,10 +241,54 @@ public class RouteGuardTests
     }
 
     [Fact]
+    public async Task TenantApplicationAdminForwardsCanonicalTenantHostOnInternalConnection()
+    {
+        using var factory = new ProxySpyFactory(useTenantRouting: true);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://t0000-auth.pandacloud.cc/"),
+        });
+        client.DefaultRequestHeaders.Add("Cookie", "PandaAuth.Admin=" + factory.MintSessionCookie());
+
+        using var applications = await client.GetAsync("/admin/api/tenant-application-admin/apps");
+        using var account = await client.GetAsync("/admin/api/tenant-application-admin/apps/panda-oasis-t0000/accounts/user-1");
+        using var users = await client.GetAsync("/admin/api/users");
+
+        Assert.Equal(HttpStatusCode.OK, applications.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, account.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, users.StatusCode);
+        Assert.Equal(3, factory.Spy.Requests.Count);
+        Assert.All(factory.Spy.Requests, request => Assert.Equal("auth-server:10001", request.Uri.Authority));
+        Assert.Equal("t0000-auth.pandacloud.cc", factory.Spy.Requests[0].Host);
+        Assert.Equal("t0000-auth.pandacloud.cc", factory.Spy.Requests[1].Host);
+        Assert.Null(factory.Spy.Requests[2].Host);
+    }
+
+    [Fact]
+    public async Task TenantApplicationAdminRejectsAnotherTenantHost()
+    {
+        using var factory = new ProxySpyFactory(useTenantRouting: true);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://t0001-auth.pandacloud.cc/"),
+            AllowAutoRedirect = false,
+        });
+        client.DefaultRequestHeaders.Add("Cookie", "PandaAuth.Admin=" + factory.MintSessionCookie());
+
+        using var applications = await client.GetAsync("/admin/api/tenant-application-admin/apps");
+
+        Assert.Equal(HttpStatusCode.Forbidden, applications.StatusCode);
+        Assert.Empty(factory.Spy.Requests);
+    }
+
+    [Fact]
     public async Task TenantApplicationAdminChangeRequiresAntiforgeryAndForwardsMfaProof()
     {
-        using var factory = new ProxySpyFactory();
-        using var client = factory.CreateClient();
+        using var factory = new ProxySpyFactory(useTenantRouting: true);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://t0000-auth.pandacloud.cc/"),
+        });
         client.DefaultRequestHeaders.Add("Cookie", "PandaAuth.Admin=" + factory.MintSessionCookie());
         const string route = "/admin/api/tenant-application-admin/apps/t0000-oasis/accounts/user-1";
         const string body = """{"active":false,"expectedRevision":0,"operationId":"10000000-0000-4000-8000-000000000001"}""";
@@ -254,6 +310,7 @@ public class RouteGuardTests
         Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
         var upstream = Assert.Single(factory.Spy.Requests);
         Assert.Equal(HttpMethod.Put, upstream.Method);
+        Assert.Equal("t0000-auth.pandacloud.cc", upstream.Host);
         Assert.Equal(PandaAuthAdminApi.TenantApplicationAdminAccount("t0000-oasis", "user-1"), upstream.Uri.AbsolutePath);
         Assert.Equal(body, upstream.Body);
         Assert.Equal("10000000-0000-4000-8000-000000000002", upstream.MfaGrant);
