@@ -92,7 +92,8 @@ public sealed class AdminApiProxy(
         HttpMethod method,
         string? jsonBody = null,
         CancellationToken cancellationToken = default,
-        bool allowLegacyBareMfaChallenge = true)
+        bool allowLegacyBareMfaChallenge = true,
+        string? upstreamHost = null)
     {
         var context = httpContextAccessor.HttpContext
             ?? throw new InvalidOperationException("AdminApiProxy 只能在请求上下文内使用。");
@@ -117,7 +118,7 @@ public sealed class AdminApiProxy(
 
         try
         {
-            using var first = await SendAsync(httpClient, pathWithQuery, method, jsonBody, tokens.AccessToken, context, cancellationToken);
+            using var first = await SendAsync(httpClient, pathWithQuery, method, jsonBody, tokens.AccessToken, context, upstreamHost, cancellationToken);
             if (first.StatusCode == HttpStatusCode.Unauthorized)
             {
                 logger.LogInformation("Admin API 返回 401，尝试刷新令牌后重试（path={Path}）。", pathWithQuery);
@@ -128,7 +129,7 @@ public sealed class AdminApiProxy(
                     return Results.Unauthorized();
                 }
 
-                using var second = await SendAsync(httpClient, pathWithQuery, method, jsonBody, refreshed, context, cancellationToken);
+                using var second = await SendAsync(httpClient, pathWithQuery, method, jsonBody, refreshed, context, upstreamHost, cancellationToken);
                 return await ToResultAsync(second, cancellationToken, allowLegacyBareMfaChallenge);
             }
 
@@ -162,9 +163,11 @@ public sealed class AdminApiProxy(
         string? jsonBody,
         string accessToken,
         HttpContext context,
+        string? upstreamHost,
         CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(method, pathWithQuery);
+        request.Headers.Host = upstreamHost;
         request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
 
         // 把 BFF 已还原的真实客户端 IP 转给 IDP（见类注释）。
