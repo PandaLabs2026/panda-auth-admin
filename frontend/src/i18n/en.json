@@ -349,5 +349,21 @@
   "已关闭。普通用户使用密码登录。": "Disabled. Regular users sign in with their password.",
   "策略已由其他操作更新，请重新确认。": "The policy changed. Review the current setting and confirm again.",
   "普通用户需要重新登录。未绑认证器的用户必须先完成绑定。": "Regular users will need to sign in again. Users without an authenticator must set one up first.",
-  "将撤销普通用户的验证器和恢复码，并要求重新登录。再次开启时需要重新绑定。": "This revokes regular users’ authenticators and recovery codes and requires them to sign in again. They will need to set up an authenticator if you enable it again."
+  "将撤销普通用户的验证器和恢复码，并要求重新登录。再次开启时需要重新绑定。": "This revokes regular users’ authenticators and recovery codes and requires them to sign in again. They will need to set up an authenticator if you enable it again.",
+  "应用管理员": "Application administrators",
+  "按应用管理管理员授权": "Manage administrator access by application",
+  "没有可管理的应用": "No applications to manage",
+  "管理员名单": "Administrators",
+  "授权记录": "Access history",
+  "没有已授予权限的账号": "No accounts have been granted access",
+  "没有授权记录": "No access operations yet",
+  "管理权限": "Manage access",
+  "已撤销管理员权限": "Administrator access revoked",
+  "搜索可授权账号": "Search for an eligible account",
+  "授权变更当前关闭": "Access changes are currently disabled",
+  "打开应用管理": "Open application management",
+  "返回客户端列表": "Back to clients",
+  "打开完整配置": "Open full configuration",
+  "回调白名单": "Callback allowlist",
+  "登出白名单": "Sign-out allowlist"
 }

@@ -700,6 +700,16 @@ app.MapPut("/admin/api/tenant-totp-policy", (HttpContext ctx, AdminApiProxy prox
     => WithAntiforgeryAsync(ctx, async () => await proxy.ForwardAsync(
         PandaAuthAdminApi.TenantTotpPolicy, HttpMethod.Put, await ReadJsonBodyAsync(ctx))));
 
+// Auth resolves the tenant from the HTTP Host. Keep the internal connection
+// and forward the configured issuer host only on the matching tenant origin.
+string? TenantApplicationAdminUpstreamHost(HttpContext context)
+    => tenantRoutingEnabled
+        && TenantCanonicalHost.TryParse(issuer.Host, out _, out var product, out _)
+        && product == TenantProduct.PandaAuth
+        && string.Equals(context.Request.Host.Host, issuer.Host, StringComparison.OrdinalIgnoreCase)
+        ? issuer.Host
+        : null;
+
 async Task<IResult> ForwardTenantApplicationAdminAccountAsync(
     HttpContext context, AdminApiProxy proxy, string instanceKey, string subject, HttpMethod method)
 {
@@ -715,7 +725,8 @@ async Task<IResult> ForwardTenantApplicationAdminAccountAsync(
     }
 
     var body = method == HttpMethod.Put ? await ReadJsonBodyAsync(context) : null;
-    return await proxy.ForwardAsync(path, method, body, context.RequestAborted, allowLegacyBareMfaChallenge: false);
+    return await proxy.ForwardAsync(path, method, body, context.RequestAborted,
+        allowLegacyBareMfaChallenge: false, upstreamHost: TenantApplicationAdminUpstreamHost(context));
 }
 
 var tenantApplicationAdminRoutes = app.MapGroup("/admin/api/tenant-application-admin/apps");
@@ -726,7 +737,31 @@ tenantApplicationAdminRoutes.AddEndpointFilter((context, next) =>
 });
 tenantApplicationAdminRoutes.MapGet("", (HttpContext context, AdminApiProxy proxy)
     => proxy.ForwardAsync(PandaAuthAdminApi.TenantApplicationAdminApps, HttpMethod.Get,
-        cancellationToken: context.RequestAborted, allowLegacyBareMfaChallenge: false));
+        cancellationToken: context.RequestAborted, allowLegacyBareMfaChallenge: false,
+        upstreamHost: TenantApplicationAdminUpstreamHost(context)));
+
+async Task<IResult> ForwardTenantApplicationAdminListAsync(
+    HttpContext context, AdminApiProxy proxy, string instanceKey, Func<string, string> buildPath)
+{
+    string path;
+    try
+    {
+        path = buildPath(NormalizeRouteValue(instanceKey));
+    }
+    catch (ArgumentException)
+    {
+        return Results.BadRequest();
+    }
+
+    return await proxy.ForwardAsync(path + context.Request.QueryString.Value, HttpMethod.Get,
+        cancellationToken: context.RequestAborted, allowLegacyBareMfaChallenge: false,
+        upstreamHost: TenantApplicationAdminUpstreamHost(context));
+}
+
+tenantApplicationAdminRoutes.MapGet("/{instanceKey}/accounts", (HttpContext context, AdminApiProxy proxy, string instanceKey)
+    => ForwardTenantApplicationAdminListAsync(context, proxy, instanceKey, PandaAuthAdminApi.TenantApplicationAdminAccounts));
+tenantApplicationAdminRoutes.MapGet("/{instanceKey}/operations", (HttpContext context, AdminApiProxy proxy, string instanceKey)
+    => ForwardTenantApplicationAdminListAsync(context, proxy, instanceKey, PandaAuthAdminApi.TenantApplicationAdminOperations));
 
 tenantApplicationAdminRoutes.MapGet("/{instanceKey}/accounts/{subject}",
     (HttpContext context, AdminApiProxy proxy, string instanceKey, string subject)

@@ -25,6 +25,7 @@ const DashboardPage = lazy(() => import("@/pages/dashboard"))
 const UsersPage = lazy(() => import("@/pages/users"))
 const RolesPage = lazy(() => import("@/pages/roles"))
 const ClientsPage = lazy(() => import("@/pages/clients"))
+const ApplicationAdminsPage = lazy(() => import("@/pages/application-admins"))
 const AuditPage = lazy(() => import("@/pages/audit"))
 
 function PageFallback() {
@@ -115,6 +116,7 @@ export const router = createBrowserRouter(
         { path: "users", element: page(<UsersPage />) },
         { path: "roles", element: page(<RolesPage />) },
         { path: "clients", element: page(<ClientsPage />) },
+        { path: "application-admins", element: page(<ApplicationAdminsPage />) },
         { path: "audit", element: page(<AuditPage />) },
         { path: "403", element: <ForbiddenPage /> },
         { path: "500", element: <ServerErrorPage /> },
