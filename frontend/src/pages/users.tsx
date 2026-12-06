@@ -1,3 +1,5 @@
+import ContextPanel from "@/components/patterns/ContextPanel"
+import { useObjectPanelNavigation } from "@/components/object-panel-navigation"
 import { AccountApplicationAccess } from "@/components/tenant-application-admin"
 import TenantTotpPolicy from "@/components/tenant-totp-policy"
 import { useAuthLeaveGuard } from "@/components/patterns/auth/context"
@@ -132,9 +134,22 @@ export default function UsersPage() {
   const [deactivateTarget, setDeactivateTarget] = useState<UserDetail | null>(null)
   const [deactivateInput, setDeactivateInput] = useState("")
   const [copied, setCopied] = useState(false)
+  const usersById = useRef(new Map<string, HTMLButtonElement>())
+  const returnFocusRef = useRef<HTMLElement | null>(null)
+  const claimsDirty = JSON.stringify(claimDraft) !== JSON.stringify(EMPTY_CLAIM)
+  const panelGuard = useObjectPanelNavigation({
+    selectionParam: "user",
+    open: detailUserId !== null,
+    dirty: editingProfile || claimsDirty,
+    saving: busy || claimsBusy,
+    onClose: () => updateParams({ user: null }),
+  })
+  useEffect(() => {
+    if (detailUserId) returnFocusRef.current = usersById.current.get(detailUserId) ?? null
+  }, [detailUserId])
   useAuthLeaveGuard(creating && JSON.stringify(draft) !== JSON.stringify(EMPTY_CREATE), "未保存的建号表单")
   useAuthLeaveGuard(editingProfile, "正在编辑的账号资料")
-  useAuthLeaveGuard(JSON.stringify(claimDraft) !== JSON.stringify(EMPTY_CLAIM), "未保存的账号声明")
+  useAuthLeaveGuard(claimsDirty, "未保存的账号声明")
   useAuthLeaveGuard(busy || claimsBusy, "进行中的管理操作")
   useEffect(() => {
     setCopied(false)
@@ -184,7 +199,7 @@ export default function UsersPage() {
   const detail = (detailUserId ? detailQuery.data?.user : undefined) ?? null
   const claims = (detailUserId ? detailQuery.data?.claims : undefined) ?? []
   const detailError = detailQuery.error ? serverError(detailQuery.error) : null
-  const shownError = error ?? detailError
+  const shownError = error
 
   // 在线会话面板(#30 后半):独立查询,失败不影响详情主体。
   const sessionsQuery = useQuery({
@@ -507,15 +522,14 @@ export default function UsersPage() {
             },
           },
         ]}
-        right={
-          <div className="flex items-center gap-3">
-            {result && <span className="text-sm text-muted-foreground">{t("共 {total} 个账号", { total: result.total })}</span>}
-            <Button onClick={() => setCreating((value) => !value)} variant={creating ? "outline" : "default"}>
-              {creating ? t("收起建号表单") : t("新建用户")}
-            </Button>
-          </div>
-        }
       />
+
+      <div className="flex flex-wrap items-center gap-3">
+        <Button onClick={() => setCreating(value => !value)} variant={creating ? "outline" : "default"}>
+          {creating ? t("收起建号表单") : t("新建用户")}
+        </Button>
+        {result && <span className="text-sm text-muted-foreground">{t("共 {total} 个账号", { total: result.total })}</span>}
+      </div>
 
       {shownError && <p role="alert" className="text-destructive">{shownError}</p>}
 
@@ -618,11 +632,12 @@ export default function UsersPage() {
             <TableBody>
               {(result?.items ?? []).map((user) => (
                 <TableRow key={user.id} className="border-b last:border-0 hover:bg-muted/20">
-                  <TableCell
-                    className="cursor-pointer px-4 py-3 font-medium"
-                    onClick={() => updateParams({ user: user.id })}
-                  >
-                    {user.userName}
+                  <TableCell className="px-4 py-3 font-medium">
+                    <button type="button" className="text-left underline-offset-4 hover:underline focus-visible:outline-2"
+                      ref={node => { if (node) usersById.current.set(user.id, node); else usersById.current.delete(user.id) }}
+                      onClick={() => updateParams({ user: user.id })}>
+                      {user.userName}
+                    </button>
                     <span className="ml-2 text-xs text-muted-foreground">{(user.displayName === undefined ? user.nickname : user.displayName) || t("未设置名称")}</span>
                   </TableCell>
                   <TableCell className="px-4 py-3 text-muted-foreground">{user.email ?? "—"}</TableCell>
@@ -690,7 +705,7 @@ export default function UsersPage() {
         </CardContent>
       </Card>
 
-      <div className="flex items-center justify-between text-sm">
+      <div className="flex flex-wrap items-center gap-3 text-sm">
         <span className="text-muted-foreground">
           {t("第 {page} / {totalPages} 页", { page, totalPages })}
         </span>
@@ -732,309 +747,302 @@ export default function UsersPage() {
         </div>
       )}
 
-      {detail && (
-        <Card>
-          <CardHeader>
-            <div className="flex items-start justify-between">
-              <div>
-                <CardTitle className="text-base">{t("账号详情 · {name}", { name: detail.userName })}</CardTitle>
-                <CardDescription>{detail.email ?? t("未绑定邮箱")}</CardDescription>
-              </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-label={t("关闭")}
-                onClick={() => updateParams({ user: null })}
-              >
-                {t("关闭")}
-              </Button>
-            </div>
-          </CardHeader>
-          <CardContent className="grid gap-3 text-sm text-muted-foreground sm:grid-cols-2">
-            <p>{t("状态：{status}", { status: t(USER_STATUS[detail.status] ?? String(detail.status)) })}</p>
-            <p>{t("注册渠道：{channel}", { channel: t(REGISTER_CHANNEL[detail.registerChannel] ?? String(detail.registerChannel)) })}</p>
-            <p>{t("邮箱已验证：{v}", { v: t(detail.emailConfirmed ? "是" : "否") })}</p>
-            <p>{t("两步验证：{v}", { v: t(detail.twoFactorEnabled ? "已启用" : "未启用") })}</p>
-            <p>{t("锁定至：{v}", { v: detail.lockoutEnd ? new Date(detail.lockoutEnd).toLocaleString() : "—" })}</p>
-            <p>{t("连续失败：{n} 次", { n: detail.accessFailedCount })}</p>
-            <p>{t("创建：{v}", { v: new Date(detail.createdAt).toLocaleString() })}</p>
-            <p>{t("更新：{v}", { v: new Date(detail.updatedAt).toLocaleString() })}</p>
-            <p className="sm:col-span-2">
-              {t("身份标识：")}<code className="rounded bg-muted px-1.5 py-0.5 text-xs">{detail.id}</code>
-            </p>
-            {detail.status !== 2 && (
-              <AccountApplicationAccess account={{ subject: detail.id, displayName: detail.userName }} />
-            )}
-            <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
-              <span>{t("角色：")}</span>
-              {detail.roles.length > 0 ? (
-                detail.roles.map((role) => (
-                  <Badge key={role} variant="secondary">{role}</Badge>
-                ))
-              ) : (
-                <span>{t("无角色")}</span>
-              )}
-              {me?.canAssignOasisOperator && detail.id === me.subject && detail.status === 0 &&
-                detail.roles.includes(ADMIN_ROLE) && !detail.roles.includes(OASIS_OPERATOR_ROLE) && (
-                <ConfirmAction
-                  trigger={<Button variant="outline" size="sm">{t("授予 Oasis 管理员访问权限")}</Button>}
-                  title={t("为 {name} 添加 Oasis 操作员角色？", { name: detail.userName })}
-                  description={t("确认后需要完成身份验证。角色变更将吊销此账号的全部令牌。")}
-                  confirmLabel={t("授予 Oasis 管理员访问权限")}
-                  successMessage={t("角色已更新")}
-                  onConfirm={() => confirmAssignOasisOperator(detail)}
-                />
-              )}
-              {/* 自降级被 server 硬门禁拒绝；已注销（终态）账号拒绝一切变更——两种情况都不展示按钮。 */}
-              {detail.status !== 2 && !(detail.id === me?.subject && detail.roles.includes(ADMIN_ROLE)) && (
-                <ConfirmAction
-                  trigger={
-                    <Button variant="outline" size="sm">
-                      {detail.roles.includes(ADMIN_ROLE) ? t("移除管理员") : t("设为管理员")}
+      <ContextPanel closeLabel={t("关闭")} open={detailUserId !== null} guard={panelGuard} objectId={detailUserId ?? undefined}
+        title={detail ? t("账号详情 · {name}", { name: detail.userName }) : t("用户管理")}
+        description={detail?.email ?? undefined} returnFocusRef={returnFocusRef}
+        status={busy || claimsBusy ? "saving" : detailError ? "error" : detailQuery.isPending ? "loading" : "ready"}>
+        <div className="space-y-4">
+          {detailError && <p role="alert" className="text-destructive">{detailError}</p>}
+          {detailQuery.isPending && <p role="status">{t("正在加载…")}</p>}
+          {detail && (
+            <Card>
+              <CardContent className="grid gap-3 text-sm text-muted-foreground sm:grid-cols-2">
+                <p>{t("状态：{status}", { status: t(USER_STATUS[detail.status] ?? String(detail.status)) })}</p>
+                <p>{t("注册渠道：{channel}", { channel: t(REGISTER_CHANNEL[detail.registerChannel] ?? String(detail.registerChannel)) })}</p>
+                <p>{t("邮箱已验证：{v}", { v: t(detail.emailConfirmed ? "是" : "否") })}</p>
+                <p>{t("两步验证：{v}", { v: t(detail.twoFactorEnabled ? "已启用" : "未启用") })}</p>
+                <p>{t("锁定至：{v}", { v: detail.lockoutEnd ? new Date(detail.lockoutEnd).toLocaleString() : "—" })}</p>
+                <p>{t("连续失败：{n} 次", { n: detail.accessFailedCount })}</p>
+                <p>{t("创建：{v}", { v: new Date(detail.createdAt).toLocaleString() })}</p>
+                <p>{t("更新：{v}", { v: new Date(detail.updatedAt).toLocaleString() })}</p>
+                <p className="sm:col-span-2">
+                  {t("身份标识：")}<code className="rounded bg-muted px-1.5 py-0.5 text-xs">{detail.id}</code>
+                </p>
+                {detail.status !== 2 && (
+                  <AccountApplicationAccess account={{ subject: detail.id, displayName: detail.userName }} />
+                )}
+                <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
+                  <span>{t("角色：")}</span>
+                  {detail.roles.length > 0 ? (
+                    detail.roles.map((role) => (
+                      <Badge key={role} variant="secondary">{role}</Badge>
+                    ))
+                  ) : (
+                    <span>{t("无角色")}</span>
+                  )}
+                  {me?.canAssignOasisOperator && detail.id === me.subject && detail.status === 0 &&
+                    detail.roles.includes(ADMIN_ROLE) && !detail.roles.includes(OASIS_OPERATOR_ROLE) && (
+                    <ConfirmAction
+                      trigger={<Button variant="outline" size="sm">{t("授予 Oasis 管理员访问权限")}</Button>}
+                      title={t("为 {name} 添加 Oasis 操作员角色？", { name: detail.userName })}
+                      description={t("确认后需要完成身份验证。角色变更将吊销此账号的全部令牌。")}
+                      confirmLabel={t("授予 Oasis 管理员访问权限")}
+                      successMessage={t("角色已更新")}
+                      onConfirm={() => confirmAssignOasisOperator(detail)}
+                    />
+                  )}
+                  {/* 自降级被 server 硬门禁拒绝；已注销（终态）账号拒绝一切变更——两种情况都不展示按钮。 */}
+                  {detail.status !== 2 && !(detail.id === me?.subject && detail.roles.includes(ADMIN_ROLE)) && (
+                    <ConfirmAction
+                      trigger={
+                        <Button variant="outline" size="sm">
+                          {detail.roles.includes(ADMIN_ROLE) ? t("移除管理员") : t("设为管理员")}
+                        </Button>
+                      }
+                      title={detail.roles.includes(ADMIN_ROLE)
+                        ? t("移除用户 {name} 的管理员角色？", { name: detail.userName })
+                        : t("授予用户 {name} 的管理员角色？", { name: detail.userName })}
+                      description={t("变更将吊销其全部令牌（立即生效）。")}
+                      confirmLabel={detail.roles.includes(ADMIN_ROLE) ? t("移除管理员") : t("设为管理员")}
+                      successMessage={t("角色已更新")}
+                      onConfirm={() => confirmToggleAdminRole(detail)}
+                    />
+                  )}
+                </div>
+                {/* 已注销账号详情只读：server 侧对所有变更端点都有终态守卫，这里同样收起操作。 */}
+                {detail.status !== 2 && (
+                  <div className="flex flex-wrap gap-2 sm:col-span-2">
+                    <Button variant="outline" size="sm" onClick={() => openProfileEditor(detail)}>
+                      {t("编辑资料")}
                     </Button>
-                  }
-                  title={detail.roles.includes(ADMIN_ROLE)
-                    ? t("移除用户 {name} 的管理员角色？", { name: detail.userName })
-                    : t("授予用户 {name} 的管理员角色？", { name: detail.userName })}
-                  description={t("变更将吊销其全部令牌（立即生效）。")}
-                  confirmLabel={detail.roles.includes(ADMIN_ROLE) ? t("移除管理员") : t("设为管理员")}
-                  successMessage={t("角色已更新")}
-                  onConfirm={() => confirmToggleAdminRole(detail)}
-                />
-              )}
-            </div>
-            {/* 已注销账号详情只读：server 侧对所有变更端点都有终态守卫，这里同样收起操作。 */}
-            {detail.status !== 2 && (
-              <div className="flex flex-wrap gap-2 sm:col-span-2">
-                <Button variant="outline" size="sm" onClick={() => openProfileEditor(detail)}>
-                  {t("编辑资料")}
+                    {isLocked(detail) && (
+                      <ConfirmAction
+                        trigger={
+                          <Button variant="outline" size="sm">
+                            {t("解锁")}
+                          </Button>
+                        }
+                        title={t("解锁用户 {name}？", { name: detail.userName })}
+                        description={t("将清除临时锁定与连续失败计数。")}
+                        confirmLabel={t("解锁")}
+                        successMessage={t("已解锁")}
+                        onConfirm={() => confirmUnlock(detail)}
+                      />
+                    )}
+                    {detail.twoFactorEnabled && (
+                      <ConfirmAction
+                        trigger={
+                          <Button variant="outline" size="sm">
+                            {t("重置两步验证")}
+                          </Button>
+                        }
+                        title={t("重置用户 {name} 的两步验证？", { name: detail.userName })}
+                        description={detail.id === me?.subject
+                          ? t("将关闭 2FA 并吊销其全部令牌（该账号会被强制下线，包括你当前的管理台会话）。")
+                          : t("将关闭 2FA 并吊销其全部令牌（该账号会被强制下线）。")}
+                        confirmLabel={t("重置两步验证")}
+                        successMessage={t("两步验证已重置")}
+                        onConfirm={() => confirmResetTwoFactor(detail)}
+                      />
+                    )}
+                    {/* 踢下线(#30):对自己隐藏(server 侧硬封禁;自助登出已覆盖)。 */}
+                    {detail.id !== me?.subject && (
+                      <ConfirmAction
+                        trigger={
+                          <Button variant="outline" size="sm">
+                            {t("下线全部会话")}
+                          </Button>
+                        }
+                        title={t("将用户 {name} 的全部会话下线？", { name: detail.userName })}
+                        description={t("仅吊销其全部令牌（立即生效），账号状态与凭据不变；该用户需重新登录才能再访问。")}
+                        confirmLabel={t("下线全部会话")}
+                        successMessage={t("已下线全部会话")}
+                        onConfirm={() => confirmRevokeTokens(detail)}
+                      />
+                    )}
+                    {detail.id !== me?.subject && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="border-destructive/50 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        disabled={busy}
+                        onClick={() => {
+                          setDeactivateInput("")
+                          setDeactivateTarget(detail)
+                        }}
+                      >
+                        {t("注销账号")}
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
+          {/* 在线会话(#30 后半):只读,Valid refresh_token;独立加载与刷新。 */}
+          {detail && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">{t("在线会话")}</CardTitle>
+                <CardDescription>{t("该账号当前有效的登录会话(refresh token)；短时访问令牌不在此列。只读视图。")}</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {sessionsError ? (
+                  <p role="alert" className="text-sm text-destructive">{sessionsError}</p>
+                ) : sessions === null ? (
+                  <p role="status" className="text-sm text-muted-foreground">{t("正在加载会话…")}</p>
+                ) : sessions.length > 0 ? (
+                  <div className="overflow-x-auto rounded border">
+                    <Table className="w-full text-left text-sm">
+                      <TableHeader className="bg-muted/50 text-muted-foreground">
+                        <TableRow>
+                          <TableHead className="px-3 py-2 font-medium">{t("客户端")}</TableHead>
+                          <TableHead className="px-3 py-2 font-medium">{t("创建时间")}</TableHead>
+                          <TableHead className="px-3 py-2 font-medium">{t("过期时间")}</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {sessions.map((session) => (
+                          <TableRow key={session.id} className="border-t">
+                            <TableCell className="px-3 py-2 font-mono text-xs">{session.clientId ?? "—"}</TableCell>
+                            <TableCell className="px-3 py-2 text-muted-foreground">
+                              {session.creationDate ? new Date(session.creationDate).toLocaleString() : "—"}
+                            </TableCell>
+                            <TableCell className="px-3 py-2 text-muted-foreground">
+                              {session.expirationDate ? new Date(session.expirationDate).toLocaleString() : "—"}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted-foreground">{t("暂无有效会话。")}</p>
+                )}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={sessions === null && sessionsError === null}
+                  onClick={() => { void queryClient.invalidateQueries({ queryKey: ["users-sessions", detail.id] }) }}
+                >
+                  {t("刷新")}
                 </Button>
-                {isLocked(detail) && (
-                  <ConfirmAction
-                    trigger={
-                      <Button variant="outline" size="sm">
-                        {t("解锁")}
-                      </Button>
-                    }
-                    title={t("解锁用户 {name}？", { name: detail.userName })}
-                    description={t("将清除临时锁定与连续失败计数。")}
-                    confirmLabel={t("解锁")}
-                    successMessage={t("已解锁")}
-                    onConfirm={() => confirmUnlock(detail)}
+              </CardContent>
+            </Card>
+          )}
+
+          {detail && editingProfile && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">{t("编辑资料 · {name}", { name: detail.userName })}</CardTitle>
+                <CardDescription>
+                  {t("保存后该用户全部令牌立即失效。邮箱变更会重置「邮箱已验证」；留空即清空该字段。")}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-4 sm:grid-cols-2">
+                <div className="grid gap-1.5">
+                  <Label htmlFor="profile-email">{t("邮箱")}</Label>
+                  <Input
+                    id="profile-email"
+                    type="email"
+                    value={profileDraft.email}
+                    onChange={(event) => setProfileDraft({ ...profileDraft, email: event.target.value })}
                   />
-                )}
-                {detail.twoFactorEnabled && (
-                  <ConfirmAction
-                    trigger={
-                      <Button variant="outline" size="sm">
-                        {t("重置两步验证")}
-                      </Button>
-                    }
-                    title={t("重置用户 {name} 的两步验证？", { name: detail.userName })}
-                    description={detail.id === me?.subject
-                      ? t("将关闭 2FA 并吊销其全部令牌（该账号会被强制下线，包括你当前的管理台会话）。")
-                      : t("将关闭 2FA 并吊销其全部令牌（该账号会被强制下线）。")}
-                    confirmLabel={t("重置两步验证")}
-                    successMessage={t("两步验证已重置")}
-                    onConfirm={() => confirmResetTwoFactor(detail)}
+                </div>
+                <div className="grid gap-1.5">
+                  <Label htmlFor="profile-displayName">{t("显示名")}</Label>
+                  <Input
+                    id="profile-displayName"
+                    value={profileDraft.displayName}
+                    onChange={(event) => setProfileDraft({ ...profileDraft, displayName: event.target.value })}
                   />
-                )}
-                {/* 踢下线(#30):对自己隐藏(server 侧硬封禁;自助登出已覆盖)。 */}
-                {detail.id !== me?.subject && (
-                  <ConfirmAction
-                    trigger={
-                      <Button variant="outline" size="sm">
-                        {t("下线全部会话")}
-                      </Button>
-                    }
-                    title={t("将用户 {name} 的全部会话下线？", { name: detail.userName })}
-                    description={t("仅吊销其全部令牌（立即生效），账号状态与凭据不变；该用户需重新登录才能再访问。")}
-                    confirmLabel={t("下线全部会话")}
-                    successMessage={t("已下线全部会话")}
-                    onConfirm={() => confirmRevokeTokens(detail)}
-                  />
-                )}
-                {detail.id !== me?.subject && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="border-destructive/50 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                    disabled={busy}
-                    onClick={() => {
-                      setDeactivateInput("")
-                      setDeactivateTarget(detail)
-                    }}
-                  >
-                    {t("注销账号")}
+                </div>
+                <div className="flex gap-2 self-end">
+                  <Button disabled={busy || !profileBase?.etag} onClick={() => void submitProfile()}>
+                    {t("保存")}
                   </Button>
+                  <Button variant="outline" disabled={busy} onClick={() => setEditingProfile(false)}>
+                    {t("取消")}
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {detail && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">{t("自定义 Claims")}</CardTitle>
+                <CardDescription>
+                  {t("仅允许 panda: 命名空间；Claim 只有在客户端申请对应 scope 时才会进入 Token。添加和删除需验证认证器验证码与当前密码。")}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {claims.length > 0 ? (
+                  <div className="overflow-x-auto rounded border">
+                    <Table className="w-full text-left text-sm">
+                      <TableHeader className="bg-muted/50 text-muted-foreground">
+                        <TableRow>
+                          <TableHead className="px-3 py-2 font-medium">{t("类型")}</TableHead>
+                          <TableHead className="px-3 py-2 font-medium">{t("值")}</TableHead>
+                          <TableHead className="px-3 py-2 font-medium">Scope</TableHead>
+                          <TableHead className="px-3 py-2" />
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {claims.map((claim) => (
+                          <TableRow key={claim.id} className="border-t">
+                            <TableCell className="px-3 py-2 font-mono text-xs">{claim.claimType}</TableCell>
+                            <TableCell className="px-3 py-2">{claim.claimValue}</TableCell>
+                            <TableCell className="px-3 py-2 font-mono text-xs">{claim.scope}</TableCell>
+                            <TableCell className="px-3 py-2 text-right">
+                              <ConfirmAction
+                                disabled={claimsBusy || busy}
+                                trigger={
+                                  <Button variant="outline" size="sm">
+                                    {t("删除")}
+                                  </Button>
+                                }
+                                title={t("删除 Claim {type}？", { type: claim.claimType })}
+                                description={t("删除后即刻生效；添加和删除 Claim 都会记录管理审计。")}
+                                confirmLabel={t("删除")}
+                                successMessage={t("Claim 已删除")}
+                                onConfirm={() => confirmRemoveClaim(claim)}
+                              />
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted-foreground">{t("暂无自定义 Claims。")}</p>
                 )}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
+                {detail.status !== 2 && (
+                  <div className="grid gap-3 sm:grid-cols-[1.2fr_1fr_0.7fr_auto] sm:items-end">
+                    <div className="grid gap-1.5">
+                      <Label htmlFor="claim-type">{t("类型")}</Label>
+                      <Input id="claim-type" value={claimDraft.claimType} onChange={(event) => setClaimDraft({ ...claimDraft, claimType: event.target.value })} />
+                    </div>
+                    <div className="grid gap-1.5">
+                      <Label htmlFor="claim-value">{t("值")}</Label>
+                      <Input id="claim-value" value={claimDraft.claimValue} onChange={(event) => setClaimDraft({ ...claimDraft, claimValue: event.target.value })} />
+                    </div>
+                    <div className="grid gap-1.5">
+                      <Label htmlFor="claim-scope">Scope</Label>
+                      <Input id="claim-scope" value={claimDraft.scope} onChange={(event) => setClaimDraft({ ...claimDraft, scope: event.target.value })} />
+                    </div>
+                    <Button disabled={claimsBusy || busy} onClick={() => void addClaim()}>{t("添加")}</Button>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
 
-      {/* 在线会话(#30 后半):只读,Valid refresh_token;独立加载与刷新。 */}
-      {detail && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">{t("在线会话")}</CardTitle>
-            <CardDescription>{t("该账号当前有效的登录会话(refresh token)；短时访问令牌不在此列。只读视图。")}</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {sessionsError ? (
-              <p role="alert" className="text-sm text-destructive">{sessionsError}</p>
-            ) : sessions === null ? (
-              <p role="status" className="text-sm text-muted-foreground">{t("正在加载会话…")}</p>
-            ) : sessions.length > 0 ? (
-              <div className="overflow-x-auto rounded border">
-                <Table className="w-full text-left text-sm">
-                  <TableHeader className="bg-muted/50 text-muted-foreground">
-                    <TableRow>
-                      <TableHead className="px-3 py-2 font-medium">{t("客户端")}</TableHead>
-                      <TableHead className="px-3 py-2 font-medium">{t("创建时间")}</TableHead>
-                      <TableHead className="px-3 py-2 font-medium">{t("过期时间")}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {sessions.map((session) => (
-                      <TableRow key={session.id} className="border-t">
-                        <TableCell className="px-3 py-2 font-mono text-xs">{session.clientId ?? "—"}</TableCell>
-                        <TableCell className="px-3 py-2 text-muted-foreground">
-                          {session.creationDate ? new Date(session.creationDate).toLocaleString() : "—"}
-                        </TableCell>
-                        <TableCell className="px-3 py-2 text-muted-foreground">
-                          {session.expirationDate ? new Date(session.expirationDate).toLocaleString() : "—"}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            ) : (
-              <p className="text-sm text-muted-foreground">{t("暂无有效会话。")}</p>
-            )}
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={sessions === null && sessionsError === null}
-              onClick={() => { void queryClient.invalidateQueries({ queryKey: ["users-sessions", detail.id] }) }}
-            >
-              {t("刷新")}
-            </Button>
-          </CardContent>
-        </Card>
-      )}
+        </div>
+      </ContextPanel>
 
-      {detail && editingProfile && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">{t("编辑资料 · {name}", { name: detail.userName })}</CardTitle>
-            <CardDescription>
-              {t("保存后该用户全部令牌立即失效。邮箱变更会重置「邮箱已验证」；留空即清空该字段。")}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-4 sm:grid-cols-2">
-            <div className="grid gap-1.5">
-              <Label htmlFor="profile-email">{t("邮箱")}</Label>
-              <Input
-                id="profile-email"
-                type="email"
-                value={profileDraft.email}
-                onChange={(event) => setProfileDraft({ ...profileDraft, email: event.target.value })}
-              />
-            </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor="profile-displayName">{t("显示名")}</Label>
-              <Input
-                id="profile-displayName"
-                value={profileDraft.displayName}
-                onChange={(event) => setProfileDraft({ ...profileDraft, displayName: event.target.value })}
-              />
-            </div>
-            <div className="flex gap-2 self-end">
-              <Button disabled={busy || !profileBase?.etag} onClick={() => void submitProfile()}>
-                {t("保存")}
-              </Button>
-              <Button variant="outline" disabled={busy} onClick={() => setEditingProfile(false)}>
-                {t("取消")}
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {detail && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">{t("自定义 Claims")}</CardTitle>
-            <CardDescription>
-              {t("仅允许 panda: 命名空间；Claim 只有在客户端申请对应 scope 时才会进入 Token。添加和删除需验证认证器验证码与当前密码。")}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {claims.length > 0 ? (
-              <div className="overflow-x-auto rounded border">
-                <Table className="w-full text-left text-sm">
-                  <TableHeader className="bg-muted/50 text-muted-foreground">
-                    <TableRow>
-                      <TableHead className="px-3 py-2 font-medium">{t("类型")}</TableHead>
-                      <TableHead className="px-3 py-2 font-medium">{t("值")}</TableHead>
-                      <TableHead className="px-3 py-2 font-medium">Scope</TableHead>
-                      <TableHead className="px-3 py-2" />
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {claims.map((claim) => (
-                      <TableRow key={claim.id} className="border-t">
-                        <TableCell className="px-3 py-2 font-mono text-xs">{claim.claimType}</TableCell>
-                        <TableCell className="px-3 py-2">{claim.claimValue}</TableCell>
-                        <TableCell className="px-3 py-2 font-mono text-xs">{claim.scope}</TableCell>
-                        <TableCell className="px-3 py-2 text-right">
-                          <ConfirmAction
-                            disabled={claimsBusy || busy}
-                            trigger={
-                              <Button variant="outline" size="sm">
-                                {t("删除")}
-                              </Button>
-                            }
-                            title={t("删除 Claim {type}？", { type: claim.claimType })}
-                            description={t("删除后即刻生效；添加和删除 Claim 都会记录管理审计。")}
-                            confirmLabel={t("删除")}
-                            successMessage={t("Claim 已删除")}
-                            onConfirm={() => confirmRemoveClaim(claim)}
-                          />
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            ) : (
-              <p className="text-sm text-muted-foreground">{t("暂无自定义 Claims。")}</p>
-            )}
-            {detail.status !== 2 && (
-              <div className="grid gap-3 sm:grid-cols-[1.2fr_1fr_0.7fr_auto] sm:items-end">
-                <div className="grid gap-1.5">
-                  <Label htmlFor="claim-type">{t("类型")}</Label>
-                  <Input id="claim-type" value={claimDraft.claimType} onChange={(event) => setClaimDraft({ ...claimDraft, claimType: event.target.value })} />
-                </div>
-                <div className="grid gap-1.5">
-                  <Label htmlFor="claim-value">{t("值")}</Label>
-                  <Input id="claim-value" value={claimDraft.claimValue} onChange={(event) => setClaimDraft({ ...claimDraft, claimValue: event.target.value })} />
-                </div>
-                <div className="grid gap-1.5">
-                  <Label htmlFor="claim-scope">Scope</Label>
-                  <Input id="claim-scope" value={claimDraft.scope} onChange={(event) => setClaimDraft({ ...claimDraft, scope: event.target.value })} />
-                </div>
-                <Button disabled={claimsBusy || busy} onClick={() => void addClaim()}>{t("添加")}</Button>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
-
-      {/* 注销(#28):保留「原样输入用户名」防误触语义,window.prompt 换 Dialog+Input;结果走 notify。 */}
       <Dialog
         open={deactivateTarget !== null}
         onOpenChange={(open) => {

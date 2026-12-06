@@ -127,6 +127,7 @@ describe("ClientsPage pagination", () => {
     await screen.findByText("client-1")
     await user.click(screen.getByRole("button", { name: "下一页" }))
     await user.click(await screen.findByText("client-21"))
+    await user.click(await screen.findByRole("button", { name: "打开完整配置" }))
     await user.click(await screen.findByRole("button", { name: "保存白名单" }))
     await waitFor(() => expect(client?.getQueryState(["clients", 1, 20])?.isInvalidated).toBe(true))
   })
@@ -188,6 +189,7 @@ describe("ClientsPage list errors", () => {
     render(<Providers><ClientsPage /></Providers>)
     await user.click(await screen.findByText("me-web"))
 
+    await user.click(await screen.findByRole("button", { name: "打开完整配置" }))
     expect(await screen.findByText("network down")).toBeInTheDocument()
   })
 })
@@ -201,7 +203,7 @@ describe("ClientsPage first-party clients", () => {
       return Promise.reject(new Error(`unexpected request: ${path}`))
     }))
 
-    render(<Providers initialEntries={["/?client=admin-web"]}><ClientsPage /></Providers>)
+    render(<Providers initialEntries={["/?client=admin-web&configuration=1"]}><ClientsPage /></Providers>)
 
     expect(await screen.findByText("第一方/平台客户端由部署流程维护，管理台只读。")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "保存白名单" })).toBeDisabled()
@@ -221,14 +223,15 @@ describe("ClientsPage long callback URIs", () => {
       return Promise.reject(new Error(`unexpected request: ${path}`))
     }))
 
-    const { container } = render(
-      <Providers initialEntries={["/?client=admin-web"]}><ClientsPage /></Providers>,
+    render(
+      <Providers initialEntries={["/?client=admin-web&configuration=1"]}><ClientsPage /></Providers>,
     )
 
     const redirectField = await screen.findByLabelText("RedirectUris（至少一条）")
     expect(redirectField).toHaveValue(longUri)
     expect(redirectField.parentElement).toHaveClass("overflow-x-auto")
-    expect(container.querySelector('[data-slot="table-container"]')).toHaveClass("overflow-x-auto")
+    await userEvent.click(screen.getByRole("button", { name: "返回客户端列表" }))
+    expect(document.querySelector('[data-slot="table-container"]')).toHaveClass("overflow-x-auto")
   })
 })
 
@@ -236,7 +239,7 @@ it("preserves an unfinished client form when detail is refreshed", async () => {
   vi.stubGlobal("fetch", pagedFetch())
   const user = userEvent.setup()
   let client!: QueryClient
-  render(<Providers initialEntries={["/?client=client-1"]}><ClientsPage /><HistoryProbe capture={value => { client = value }} /></Providers>)
+  render(<Providers initialEntries={["/?client=client-1&configuration=1"]}><ClientsPage /><HistoryProbe capture={value => { client = value }} /></Providers>)
   const field = await screen.findByLabelText("RedirectUris（至少一条）")
   await user.clear(field)
   await user.type(field, "https://edited.example/callback")

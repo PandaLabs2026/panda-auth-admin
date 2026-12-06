@@ -8,8 +8,9 @@ import {
 import { Label } from "@/components/ui/label"
 import { ApiError, apiGet, apiSend, serverError } from "@/lib/api"
 import { useI18n } from "@/lib/i18n"
+import { Link } from "react-router"
 
-type Registration = { instanceKey: string; displayName: string }
+export type Registration = { instanceKey: string; displayName: string; writesEnabled?: boolean }
 type Access = { active: boolean; revision: number }
 type AccessChange = { active: boolean; expectedRevision: number; operationId: string }
 type Props = {
@@ -17,15 +18,18 @@ type Props = {
   apps: Registration[]
   read: (instanceKey: string, subject: string) => Promise<Access>
   change: (instanceKey: string, subject: string, request: AccessChange) => Promise<unknown>
+  fixedInstance?: string
+  readOnly?: boolean
+  onChanged?: () => Promise<unknown>
 }
 
-const applicationAdminPath = "/admin/api/tenant-application-admin/apps"
+export const applicationAdminPath = "/admin/api/tenant-application-admin/apps"
 
-function accountAccessPath(instanceKey: string, subject: string) {
+export function accountAccessPath(instanceKey: string, subject: string) {
   return applicationAdminPath + "/" + encodeURIComponent(instanceKey) + "/accounts/" + encodeURIComponent(subject)
 }
 
-async function readApplicationAccess(instanceKey: string, subject: string): Promise<Access> {
+export async function readApplicationAccess(instanceKey: string, subject: string): Promise<Access> {
   const access = await apiGet<Partial<Access> | null>(accountAccessPath(instanceKey, subject))
   if (typeof access?.active !== "boolean" || typeof access.revision !== "number" ||
       !Number.isSafeInteger(access.revision) || access.revision < 0) {
@@ -34,26 +38,32 @@ async function readApplicationAccess(instanceKey: string, subject: string): Prom
   return { active: access.active, revision: access.revision }
 }
 
-function updateApplicationAccess(instanceKey: string, subject: string, request: AccessChange) {
+export function updateApplicationAccess(instanceKey: string, subject: string, request: AccessChange) {
   return apiSend("PUT", accountAccessPath(instanceKey, subject), request)
 }
 
-export function AccountApplicationAccess({ account }: Pick<Props, "account">) {
-  const registrations = useQuery({
+export function useApplicationRegistrations() {
+  return useQuery({
     queryKey: ["admin", "tenant-application-admin", "apps"],
-    queryFn: () => apiGet<Registration[]>(applicationAdminPath),
+    queryFn: async () => {
+      const apps = await apiGet<Registration[]>(applicationAdminPath)
+      if (!Array.isArray(apps) || apps.some(app => typeof app?.instanceKey !== "string" ||
+          !/^[A-Za-z0-9_-]{1,128}$/.test(app.instanceKey) || typeof app.displayName !== "string" ||
+          !app.displayName.trim()) || new Set(apps.map(app => app.instanceKey)).size !== apps.length)
+        throw new Error("服务返回了无效响应。")
+      return apps
+    },
     retry: false,
   })
-  const apps = registrations.data
-  if (registrations.isError || !Array.isArray(apps) || apps.length === 0 ||
-      apps.some(app => typeof app?.instanceKey !== "string" || !app.instanceKey.trim() ||
-        app.instanceKey === "." || app.instanceKey === ".." ||
-        typeof app.displayName !== "string" || !app.displayName.trim()) ||
-      new Set(apps.map(app => app.instanceKey)).size !== apps.length) return null
+}
 
+export function AccountApplicationAccess({ account }: Pick<Props, "account">) {
+  const { data: apps } = useApplicationRegistrations()
+  if (!apps?.length) return null
   return (
     <div className="sm:col-span-2">
-      <TenantApplicationAdmin account={account} apps={apps} read={readApplicationAccess} change={updateApplicationAccess} />
+      <TenantApplicationAdmin account={account} apps={apps} read={readApplicationAccess}
+        change={updateApplicationAccess} readOnly />
     </div>
   )
 }
@@ -64,11 +74,11 @@ export default function TenantApplicationAdmin(props: Props) {
   return <ApplicationAccessEditor key={scope} {...props} />
 }
 
-function ApplicationAccessEditor({ account, apps, read, change }: Props) {
+function ApplicationAccessEditor({ account, apps, read, change, fixedInstance, readOnly, onChanged }: Props) {
   const { t } = useI18n()
   const selectId = useId()
   const headingId = useId()
-  const [instance, setInstance] = useState("")
+  const [instance, setInstance] = useState(fixedInstance ?? "")
   const [draft, setDraft] = useState<AccessChange | null>(null)
   const selected = apps.find(app => app.instanceKey === instance)
   const query = useQuery({
@@ -78,10 +88,11 @@ function ApplicationAccessEditor({ account, apps, read, change }: Props) {
     retry: false,
   })
   const update = useMutation({
+    mutationKey: ["application-admin-grant", instance],
     mutationFn: (request: AccessChange) => change(instance, account.subject, request),
-    onSuccess: async () => { await query.refetch() },
+    onSuccess: async () => { await Promise.all([query.refetch(), onChanged?.()]) },
     onError: async (error) => {
-      if (error instanceof ApiError && error.status === 409) await query.refetch()
+      if (error instanceof ApiError && error.status === 409) await Promise.all([query.refetch(), onChanged?.()])
     },
   })
 
@@ -91,8 +102,8 @@ function ApplicationAccessEditor({ account, apps, read, change }: Props) {
     : update.error ? serverError(update.error) : null
   return (
     <section aria-labelledby={headingId} className="grid gap-3 rounded-lg border p-4">
-      <h3 id={headingId} className="font-medium">{t("应用管理员权限")}</h3>
-      <div className="grid gap-2">
+      <h3 id={headingId} className="font-medium">{fixedInstance ? account.displayName : t("应用管理员权限")}</h3>
+      {!fixedInstance && <div className="grid gap-2">
         <Label htmlFor={selectId}>{t("应用")}</Label>
         <select
           id={selectId}
@@ -107,7 +118,7 @@ function ApplicationAccessEditor({ account, apps, read, change }: Props) {
           <option value="">{t("选择应用")}</option>
           {apps.map(app => <option key={app.instanceKey} value={app.instanceKey}>{app.displayName}</option>)}
         </select>
-      </div>
+      </div>}
       {selected && query.isPending && <p role="status" className="text-sm text-muted-foreground">{t("正在读取应用权限…")}</p>}
       {selected && query.isError && (
         <div className="flex flex-wrap items-center gap-2">
@@ -118,7 +129,10 @@ function ApplicationAccessEditor({ account, apps, read, change }: Props) {
       {selected && access && !query.isError && (
         <div className="flex flex-wrap items-center gap-3">
           <p className="text-sm text-muted-foreground">{access.active ? t("已授予管理员权限") : t("未授予管理员权限")}</p>
-          <Button
+          {readOnly && !fixedInstance && <Link className="underline" to={`/application-admins?app=${encodeURIComponent(instance)}`}>
+            {t("打开应用管理")}
+          </Link>}
+          {!readOnly && <Button
             type="button"
             variant="outline"
             size="sm"
@@ -133,7 +147,7 @@ function ApplicationAccessEditor({ account, apps, read, change }: Props) {
             }}
           >
             {access.active ? t("撤销权限") : t("授予权限")}
-          </Button>
+          </Button>}
         </div>
       )}
       {updateError && <p role="alert" className="text-sm text-destructive">{updateError}</p>}

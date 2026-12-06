@@ -29,6 +29,7 @@ export interface ContextPanelProps {
       面板是纯受控容器,打开与关闭都由应用持有。 */
   guard: PanelCloseGuard;
   title: string;
+  closeLabel?: string;
   description?: string;
   /** 对象标识:进 data-object-id 供测试与样式定位;新建态可省略。 */
   objectId?: string;
@@ -53,6 +54,7 @@ export function ContextPanel({
   open,
   guard,
   title,
+  closeLabel = '关闭面板',
   description,
   objectId,
   mode,
@@ -148,7 +150,7 @@ export function ContextPanel({
         size="icon-sm"
         disabled={saving}
         onClick={closeHandler}
-        aria-label="关闭面板"
+        aria-label={closeLabel}
       >
         <XIcon aria-hidden />
       </Button>

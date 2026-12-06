@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { MemoryRouter } from "react-router"
+import { createMemoryRouter, RouterProvider } from "react-router"
 import { Toaster } from "@/components/ui/sonner"
 import { I18nProvider } from "@/lib/i18n"
 import { i18nConfig } from "@/i18n/config"
@@ -22,10 +22,11 @@ export function Providers({
 }) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   if (session === "prefill") client.setQueryData(["session"], testSession)
+  const router = createMemoryRouter([{ path: "*", element: children }], { initialEntries })
   return (
     <QueryClientProvider client={client}>
       <I18nProvider config={i18nConfig}>
-        <MemoryRouter initialEntries={initialEntries}>{children}</MemoryRouter>
+        <RouterProvider router={router} />
         <Toaster position="top-center" />
       </I18nProvider>
     </QueryClientProvider>
