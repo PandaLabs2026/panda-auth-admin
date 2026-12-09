@@ -54,7 +54,7 @@ export default function LoginPage() {
       title={t(title)}
       description={t(description)}
       busy={leaving}
-      brand={<img src="/admin/pandaauth-logo-horizontal.png" alt="PandaAuth by PandaLabs" className="h-9 w-auto max-w-full object-contain object-left" />}
+      brand={<img src="/admin/pandaauth-logo-horizontal.png" alt="PandaAuth" className="h-9 w-auto max-w-full object-contain object-left" />}
     >
       <a href={adminAuthNavigation.href(target)} className={buttonVariants()} onClick={(event) => {
         event.preventDefault()

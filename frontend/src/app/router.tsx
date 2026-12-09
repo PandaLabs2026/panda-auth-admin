@@ -79,7 +79,7 @@ export function AppShell() {
         security: { href: "/account/change-password?returnUrl=/admin" },
       }}
       brand={
-        <img src="/admin/pandaauth-logo-horizontal.png" alt="PandaAuth by PandaLabs" className="h-9 w-auto max-w-full object-contain object-left" />
+        <img src="/admin/pandaauth-logo-horizontal.png" alt="PandaAuth" className="h-9 w-auto max-w-full object-contain object-left" />
       }
       headerActions={<HeaderActions />}
       commandActions={commandActions}
