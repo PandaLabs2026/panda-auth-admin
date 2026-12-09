@@ -46,7 +46,11 @@ export function useApplicationRegistrations() {
   return useQuery({
     queryKey: ["admin", "tenant-application-admin", "apps"],
     queryFn: async () => {
-      const apps = await apiGet<Registration[]>(applicationAdminPath)
+      const apps = await apiGet<Registration[]>(applicationAdminPath).catch((error: unknown) => {
+        // The server reports 404 when tenant application administration is unavailable on this deployment.
+        if (error instanceof ApiError && error.status === 404) return []
+        throw error
+      })
       if (!Array.isArray(apps) || apps.some(app => typeof app?.instanceKey !== "string" ||
           !/^[A-Za-z0-9_-]{1,128}$/.test(app.instanceKey) || typeof app.displayName !== "string" ||
           !app.displayName.trim()) || new Set(apps.map(app => app.instanceKey)).size !== apps.length)

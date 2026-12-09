@@ -78,3 +78,13 @@ it("binds a grant to the selected app and replays the identical operation after 
   expect(writes[1].body).toBe(writes[0].body)
   expect(new Headers(writes[1].headers).get("X-Panda-Mfa-Grant")).toBe("fixture-proof")
 })
+
+it("shows an empty list when the deployment has no tenant application administration", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (input: string) => {
+    if (input === path) return new Response(null, { status: 404 })
+    throw new Error("Unexpected request: " + input)
+  }))
+  render(<Providers><ApplicationAdminsPage /></Providers>)
+  expect(await screen.findByText("没有可管理的应用")).toBeInTheDocument()
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+})
