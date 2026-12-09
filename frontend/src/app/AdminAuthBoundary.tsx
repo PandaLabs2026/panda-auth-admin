@@ -41,7 +41,7 @@ export default function AdminAuthBoundary({ children }: { children: ReactNode })
   return <AuthBoundary translate={t} adapter={adapter} lifecycle={adminAuthLifecycle} navigation={adminAuthNavigation}
     target={"/admin" + (location.pathname === "/" ? "/" : location.pathname) + location.search}
     revalidateOnResume recoveryPresentation="quiet"
-    brand={<img src="/admin/pandaauth-logo-horizontal.png" alt="PandaAuth by PandaLabs" className="h-9 w-auto max-w-full object-contain"/>}>
+    brand={<img src="/admin/pandaauth-logo-horizontal.png" alt="PandaAuth" className="h-9 w-auto max-w-full object-contain"/>}>
     {children}
   </AuthBoundary>
 }
