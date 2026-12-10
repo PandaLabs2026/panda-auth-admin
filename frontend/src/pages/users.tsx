@@ -136,6 +136,8 @@ export default function UsersPage() {
   const [claimsBusy, setClaimsBusy] = useState(false)
   const [deactivateTarget, setDeactivateTarget] = useState<UserDetail | null>(null)
   const [deactivateInput, setDeactivateInput] = useState("")
+  const [emailRecoveryTarget, setEmailRecoveryTarget] = useState<UserDetail | null>(null)
+  const [emailRecoveryAddress, setEmailRecoveryAddress] = useState("")
   const [copied, setCopied] = useState(false)
   const usersById = useRef(new Map<string, HTMLButtonElement>())
   const returnFocusRef = useRef<HTMLElement | null>(null)
@@ -364,6 +366,20 @@ export default function UsersPage() {
           saveDraft("users.profile", { userId, draft: pending, base })
         }
       }
+      notify.failure(toUserMessage(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function requestEmailRecovery(target: UserDetail, newEmail: string) {
+    setBusy(true)
+    try {
+      await apiSend("POST", `/admin/api/users/${encodeURIComponent(target.id)}/email-recovery`, { newEmail: newEmail.trim() })
+      setEmailRecoveryTarget(null)
+      setEmailRecoveryAddress("")
+      notify.success(t("恢复请求已处理。请让账号持有人查收新邮箱。"))
+    } catch (cause) {
       notify.failure(toUserMessage(cause))
     } finally {
       setBusy(false)
@@ -836,6 +852,14 @@ export default function UsersPage() {
                     <Button variant="outline" size="sm" onClick={() => openProfileEditor(detail)}>
                       {t("编辑资料")}
                     </Button>
+                    {detail.status === 0 && me?.subject && detail.id !== me.subject && (
+                      <Button variant="outline" size="sm" onClick={() => {
+                        setEmailRecoveryAddress("")
+                        setEmailRecoveryTarget(detail)
+                      }}>
+                        {t("发起邮箱恢复")}
+                      </Button>
+                    )}
                     {isLocked(detail) && (
                       <ConfirmAction
                         trigger={
@@ -1063,6 +1087,38 @@ export default function UsersPage() {
 
         </div>
       </ContextPanel>
+
+      <Dialog open={emailRecoveryTarget !== null} onOpenChange={(open) => {
+        if (!open && !busy) {
+          setEmailRecoveryTarget(null)
+          setEmailRecoveryAddress("")
+        }
+      }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("发起邮箱恢复")}</DialogTitle>
+            <DialogDescription>
+              {t("请先核验账号持有人身份。对方验证新邮箱后，旧登录会话将失效。")}
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={(event) => {
+            event.preventDefault()
+            if (!busy && emailRecoveryTarget && emailRecoveryAddress.trim())
+              void requestEmailRecovery(emailRecoveryTarget, emailRecoveryAddress)
+          }}>
+            <div className="grid gap-2">
+              <p className="text-sm">{emailRecoveryTarget?.displayName || emailRecoveryTarget?.userName} · {emailRecoveryTarget?.id}</p>
+              <Label htmlFor="email-recovery-target">{t("新邮箱")}</Label>
+              <Input id="email-recovery-target" type="email" required maxLength={256}
+                value={emailRecoveryAddress} onChange={(event) => setEmailRecoveryAddress(event.target.value)} />
+            </div>
+            <DialogFooter className="mt-4">
+              <Button type="button" variant="outline" disabled={busy} onClick={() => setEmailRecoveryTarget(null)}>{t("取消")}</Button>
+              <Button type="submit" disabled={busy || !emailRecoveryAddress.trim()}>{t("发送恢复令牌")}</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={deactivateTarget !== null}

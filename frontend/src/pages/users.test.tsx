@@ -135,6 +135,36 @@ describe("UsersPage email activation", () => {
   })
 })
 
+describe("UsersPage assisted email recovery", () => {
+  it("sends the new address to the selected account without using the profile PATCH", async () => {
+    const writes: { path: string; body: unknown }[] = []
+    vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
+      if (path === "/admin/api/session") return json({ subject: "admin-1", roles: ["admin"] })
+      if (path.startsWith("/admin/api/users?")) return json(list)
+      if (path === "/admin/api/users/u-1") return json(detail("u-1", "alice"))
+      if (path.endsWith("/claims") || path.endsWith("/sessions")) return json([])
+      if (path.endsWith("/antiforgery")) return json({ token: "csrf-token" })
+      if (init?.method === "POST" || init?.method === "PATCH") {
+        writes.push({ path, body: JSON.parse(String(init.body)) })
+        return new Response(null, { status: 204 })
+      }
+      return new Response(null, { status: 404 })
+    }))
+    const user = userEvent.setup()
+    render(<Providers><UsersPage /></Providers>)
+
+    await user.click(await screen.findByText("alice"))
+    await user.click(await screen.findByRole("button", { name: "发起邮箱恢复" }))
+    const dialog = within(await screen.findByRole("dialog", { name: "发起邮箱恢复" }))
+    expect(dialog.getByRole("button", { name: "发送恢复令牌" })).toBeDisabled()
+    await user.type(dialog.getByLabelText("新邮箱"), "replacement@example.test")
+    await user.click(dialog.getByRole("button", { name: "发送恢复令牌" }))
+    await waitFor(() => expect(writes).toEqual([{
+      path: "/admin/api/users/u-1/email-recovery", body: { newEmail: "replacement@example.test" },
+    }]))
+  })
+})
+
 describe("UsersPage deactivate", () => {
   it("requires the manually entered account ID and submits that exact value", async () => {
     const writes: unknown[] = []
