@@ -551,9 +551,7 @@ app.MapGet("/admin/api/session", async (HttpContext context, AdminApiProxy proxy
     var response = new Dictionary<string, object?>
     {
         ["subject"] = subject,
-        ["name"] = context.User.FindFirst(Claims.Name)?.Value,
         ["email"] = context.User.FindFirst(Claims.Email)?.Value,
-        ["nickname"] = context.User.FindFirst(PandaAuthClaims.Nickname)?.Value,
         ["roles"] = context.User.FindAll(Claims.Role).Select(claim => claim.Value).ToArray(),
         ["portalHomeUrl"] = portalHomeUrl,
         ["canAssignOasisOperator"] = AdminSessionIdentity.CanAssignOasisOperator(

@@ -7,7 +7,7 @@ afterEach(() => {
 })
 
 describe("sessionApi", () => {
-  it.each([["Administrator", "Administrator"], [null, ""]])(
+  it.each([["Administrator", "Administrator"], ["saved@example.test", "saved@example.test"], [null, ""]])(
     "uses a canonical name even when the legacy session has a nickname (%s)", async (displayName, expected) => {
       vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
         subject: "user", name: "user@example.test", nickname: "PandaAdmin", displayName,
@@ -17,11 +17,16 @@ describe("sessionApi", () => {
     },
   )
 
-  it("never substitutes an internal subject for a missing display name", async () => {
-    const response = (name: string | null, nickname: string | null) => new Response(JSON.stringify({ subject: "internal-subject", name, nickname, email: null, portalHomeUrl: null, roles: [] }), { headers: { "content-type": "application/json" } })
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(response(null, null)).mockResolvedValueOnce(response(" Visible ", " ")))
-    expect((await sessionApi.me())?.displayName).toBe("")
-    expect((await sessionApi.me())?.displayName).toBe("Visible")
+  it("keeps an authenticated session when the IDP does not return a display name", async () => {
+    const response = {subject: "internal-subject", email: null, portalHomeUrl: null, roles: ["admin"]}
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(Response.json(response))
+      .mockResolvedValueOnce(Response.json({...response, name: "old-login", nickname: "old-alias"})))
+    for (let i = 0; i < 2; i++) {
+      await expect(sessionApi.me()).resolves.toMatchObject({
+        subject: "internal-subject", displayName: "", roles: ["admin"],
+      })
+    }
   })
   it("treats only an unauthenticated response as an absent session", async () => {
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(null, { status: 401 }))))

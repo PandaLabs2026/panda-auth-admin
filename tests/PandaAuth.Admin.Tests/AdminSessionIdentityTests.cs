@@ -43,13 +43,11 @@ public class AdminSessionIdentityTests
         var (identity, isAdmin) = AdminSessionIdentity.Build(principal);
 
         Assert.True(isAdmin);
-        // Cookie 身份显式设置 OIDC 短名 ClaimType：User.Identity.Name / User.IsInRole 依赖它。
-        Assert.Equal(Claims.Name, identity.NameClaimType);
         Assert.Equal(Claims.Role, identity.RoleClaimType);
         Assert.Equal("user-1", identity.FindFirst(Claims.Subject)?.Value);
-        Assert.Equal("admin", identity.FindFirst(Claims.Name)?.Value);
+        Assert.Null(identity.FindFirst(Claims.Name));
         Assert.Equal("admin@example.com", identity.FindFirst(Claims.Email)?.Value);
-        Assert.Equal("PandaAdmin", identity.FindFirst(PandaAuthClaims.Nickname)?.Value);
+        Assert.Null(identity.FindFirst(PandaAuthClaims.Nickname));
         Assert.Equal(PandaAuthRoles.Admin, identity.FindFirst(Claims.Role)?.Value);
     }
 

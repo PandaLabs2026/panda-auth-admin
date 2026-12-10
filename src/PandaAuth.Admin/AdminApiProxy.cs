@@ -42,13 +42,15 @@ public sealed class AdminApiProxy(
             {
                 using var document = JsonDocument.Parse(userinfo.Body);
                 var fields = document.RootElement.EnumerateObject().ToArray();
-                var names = fields.Where(field => field.NameEquals(PandaAuthClaims.DisplayName)).ToArray();
-                if (names.Length == 0) return (null, default); // Server version before display_name.
                 var subjects = fields.Where(field => field.NameEquals("sub")).ToArray();
                 if (subjects.Length == 1 && subjects[0].Value.ValueKind == JsonValueKind.String &&
-                    string.Equals(subjects[0].Value.GetString(), subject, StringComparison.Ordinal) &&
-                    names.Length == 1 && names[0].Value.ValueKind is JsonValueKind.String or JsonValueKind.Null)
-                    return (null, names[0].Value.Clone());
+                    string.Equals(subjects[0].Value.GetString(), subject, StringComparison.Ordinal))
+                {
+                    var names = fields.Where(field => field.NameEquals(PandaAuthClaims.DisplayName)).ToArray();
+                    if (names.Length == 0) return (null, default);
+                    if (names.Length == 1 && names[0].Value.ValueKind is JsonValueKind.String or JsonValueKind.Null)
+                        return (null, names[0].Value.Clone());
+                }
             }
             catch (Exception exception) when (exception is JsonException or InvalidOperationException)
             {
