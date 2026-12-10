@@ -112,7 +112,7 @@ describe("credential and draft ownership", () => {
     expect(sessionStorage.getItem("panda.admin.draft.users.claim")).toBeNull()
   })
 
-  it("clears a client secret on selection change and encodes mutation target IDs", async () => {
+  it("brings the rotated client secret into view beside the action and clears it on selection change", async () => {
     const first = "client?part=/"
     const info = (id: string) => ({ clientId: id, displayName: id, clientType: "confidential", consentType: "implicit", isFirstParty: false,
       redirectUris: ["https://fixture.test/callback"], postLogoutRedirectUris: [], permissions: [], requirements: [] })
@@ -129,9 +129,13 @@ describe("credential and draft ownership", () => {
     const control: Controls = {}, user = userEvent.setup()
     render(<Providers initialEntries={[`/?client=${encodeURIComponent(first)}&configuration=1`]}><ClientsPage /><Control into={control} /></Providers>)
     await screen.findByText(`回调 / 登出白名单 · ${first}`)
-    await user.click(screen.getByRole("button", { name: "轮换密钥" }))
+    const rotate = screen.getByRole("button", { name: "轮换密钥" })
+    const rotationCard = rotate.closest<HTMLElement>("[data-slot=card]")!
+    await user.click(rotate)
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "轮换密钥" }))
-    await screen.findByText(secret)
+    const result = (await screen.findByText(secret)).closest<HTMLElement>("[role=status]")
+    expect(rotationCard).toContainElement(result)
+    expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts).toContain(result)
     expect(fetch.mock.calls.some(([path]) => path === `/admin/api/clients/${encodeURIComponent(first)}/rotate-secret`)).toBe(true)
     await act(async () => { await control.navigate!("/?client=other") })
     await screen.findByText("回调 / 登出白名单 · other")
