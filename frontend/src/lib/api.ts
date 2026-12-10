@@ -370,6 +370,7 @@ export const AUDIT_ACTION: Record<string, string> = {
   "user.unfreeze": "解冻用户",
   "user.reset_password": "重置密码",
   "user.update_roles": "变更角色",
+  "user.set_platform_access": "变更平台访问资格",
   "user.unlock": "解锁账号",
   "user.revoke_tokens": "吊销全部令牌",
   "user.update_profile": "更新资料",

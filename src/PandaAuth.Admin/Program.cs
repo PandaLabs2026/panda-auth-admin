@@ -811,6 +811,13 @@ app.MapPost("/admin/api/roles/{id}/claims", (string id, HttpContext ctx, AdminAp
 app.MapDelete("/admin/api/roles/{id}/claims/{claimId:long}", (string id, long claimId, HttpContext ctx, AdminApiProxy proxy) =>
     WithAntiforgeryAsync(ctx, async () => await proxy.ForwardAsync(PandaAuthAdminApi.RoleClaim(NormalizeRouteValue(id), claimId), HttpMethod.Delete)));
 
+app.MapGet("/admin/api/users/{id}/platform-access", (string id, AdminApiProxy proxy)
+    => proxy.ForwardAsync(PandaAuthAdminApi.UserPlatformAccess(NormalizeRouteValue(id)), HttpMethod.Get));
+
+app.MapPut("/admin/api/users/{id}/platform-access", (string id, HttpContext ctx, AdminApiProxy proxy) =>
+    WithAntiforgeryAsync(ctx, async () => await proxy.ForwardAsync(PandaAuthAdminApi.UserPlatformAccess(NormalizeRouteValue(id)),
+        HttpMethod.Put, await ReadJsonBodyAsync(ctx))));
+
 app.MapPut("/admin/api/users/{id}/roles", (string id, HttpContext ctx, AdminApiProxy proxy) =>
     WithAntiforgeryAsync(ctx, async () => await proxy.ForwardAsync(PandaAuthAdminApi.UserRoles(NormalizeRouteValue(id)), HttpMethod.Put, await ReadJsonBodyAsync(ctx))));
 

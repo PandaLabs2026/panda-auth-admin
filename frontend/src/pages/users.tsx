@@ -1,6 +1,7 @@
 import ContextPanel from "@/components/patterns/ContextPanel"
 import { useObjectPanelNavigation } from "@/components/object-panel-navigation"
 import { AccountApplicationAccess } from "@/components/tenant-application-admin"
+import { UserPlatformAccess } from "@/components/platform-access"
 import TenantTotpPolicy from "@/components/tenant-totp-policy"
 import { useAuthLeaveGuard } from "@/components/patterns/auth/context"
 import { useCallback, useEffect, useRef, useState } from "react"
@@ -768,6 +769,10 @@ export default function UsersPage() {
                 <p className="sm:col-span-2">
                   {t("身份标识：")}<code className="rounded bg-muted px-1.5 py-0.5 text-xs">{detail.id}</code>
                 </p>
+                {detail.status !== 2 && (
+                  <UserPlatformAccess userId={detail.id} userName={detail.userName}
+                    readOnly={!me?.subject || detail.id === me.subject} />
+                )}
                 {detail.status !== 2 && (
                   <AccountApplicationAccess account={{ subject: detail.id, displayName: detail.userName }} />
                 )}
