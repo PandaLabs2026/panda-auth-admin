@@ -17,8 +17,8 @@ afterEach(() => {
 it("shows the selected application's administrators in the panel and returns focus", async () => {
   vi.stubGlobal("fetch", vi.fn(async (input: string) => {
     if (input === path) return json([app])
-    if (input.startsWith(path + "/test-app/accounts?")) {
-      return json({ items: [{ subject: "u1", userName: "alice", revision: 1 }], total: 1, page: 1, pageSize: 20 })
+    if (input.startsWith(path + "/test-app/accounts-v2?")) {
+      return json({ items: [{ subject: "u1", displayName: "alice", revision: 1 }], total: 1, page: 1, pageSize: 20 })
     }
     throw new Error("Unexpected request: " + input)
   }))
@@ -44,9 +44,9 @@ it("binds a grant to the selected app and replays the identical operation after 
   vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
     if (input === path) return json([{ ...app, writesEnabled: true }])
     if (input === "/admin/api/antiforgery") return json({ token: "csrf" })
-    if (input.startsWith(path + "/test-app/accounts?"))
-      return json(page(granted ? [{ subject: "u1", userName: "alice", revision: 8 }] : []))
-    if (input.startsWith("/admin/api/users?")) return json(page([{ id: "u1", userName: "alice" }]))
+    if (input.startsWith(path + "/test-app/accounts-v2?"))
+      return json(page(granted ? [{ subject: "u1", displayName: "alice", revision: 8 }] : []))
+    if (input.startsWith("/admin/api/v2/users?")) return json(page([{ id: "u1", displayName: "alice" }]))
     if (input === accountPath) {
       if (init?.method !== "PUT") return json({ active: granted, revision: granted ? 8 : 7 })
       writes.push(init)
@@ -67,7 +67,7 @@ it("binds a grant to the selected app and replays the identical operation after 
   await user.click(await screen.findByRole("button", { name: "Test App" }))
   await user.type(screen.getByLabelText("搜索可授权账号"), "alice")
   await user.click(screen.getByRole("button", { name: "搜索" }))
-  await user.click(await screen.findByRole("button", { name: "alice" }))
+  await user.click(await screen.findByRole("button", { name: "alice · u1" }))
   await user.click(await screen.findByRole("button", { name: "授予权限" }))
   await user.click(screen.getByRole("button", { name: "确认授予" }))
   await waitFor(() => expect(currentGrant()).toMatchObject({ targetId: "u1", parameters: { instanceKey: "test-app" } }))

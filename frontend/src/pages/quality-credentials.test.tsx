@@ -18,7 +18,7 @@ function Control({ into }: { into: Controls }) {
   return null
 }
 function userInfo(id: string, version = 1) {
-  return { id, userName: id === "u-1" ? "alice" : "bob", email: "fixture@example.test", nickname: null, status: 0,
+  return { id, displayName: id === "u-1" ? "alice" : "bob", email: "fixture@example.test", status: 0,
     createdAt: "2026-01-01T00:00:00Z", updatedAt: `2026-01-01T00:00:0${version}Z`, emailConfirmed: true,
     roles: [], lockoutEnd: null, accessFailedCount: 0, twoFactorEnabled: false, registerChannel: 0, region: null }
 }
@@ -26,10 +26,10 @@ function usersFetch(reset?: Promise<Response>) {
   let version = 0
   return vi.fn((path: string) => {
     if (path === "/admin/api/antiforgery") return Promise.resolve(json({ token: "fixture-csrf" }))
-    if (path.startsWith("/admin/api/users?")) return Promise.resolve(json({ items: [userInfo("u-1"), userInfo("u-2")], total: 2, page: 1, pageSize: 20 }))
+    if (path.startsWith("/admin/api/v2/users?")) return Promise.resolve(json({ items: [userInfo("u-1"), userInfo("u-2")], total: 2, page: 1, pageSize: 20 }))
     if (path.endsWith("/claims") || path.endsWith("/sessions")) return Promise.resolve(json([]))
     if (path.endsWith("/reset-password")) return reset ?? Promise.resolve(json({ password: secret }))
-    if (path === "/admin/api/users/u-1" || path === "/admin/api/users/u-2") return Promise.resolve(json(userInfo(path.split("/").at(-1)!, ++version)))
+    if (path === "/admin/api/v2/users/u-1" || path === "/admin/api/v2/users/u-2") return Promise.resolve(json(userInfo(path.split("/").at(-1)!, ++version)))
     return Promise.reject(new Error(`unexpected request: ${path}`))
   })
 }
@@ -89,16 +89,21 @@ describe("credential and draft ownership", () => {
     expect(screen.getByLabelText("值")).toHaveValue("")
   })
 
-  it("binds a newly generated password to the created user", async () => {
+  it("sanitizes a saved legacy creation draft and opens the invited account by ID", async () => {
+    bindDraftOwner("fixture-owner")
+    saveDraft("users.create", { email: "owner@example.test", displayName: "bob", userName: "legacy-name", password: secret, grantAdminRole: true })
     const fallback = usersFetch()
-    vi.stubGlobal("fetch", vi.fn((path: string) => path === "/admin/api/users" ? Promise.resolve(json({ id: "u-2", userName: "bob", email: null, password: secret })) : fallback(path)))
-    const user = userEvent.setup()
+    const fetch = vi.fn((path: string, init?: RequestInit) => {
+      if (path !== "/admin/api/v2/users") return fallback(path)
+      expect(JSON.parse(String(init?.body))).toEqual({ email: "owner@example.test", displayName: "bob" })
+      return Promise.resolve(json({ id: "u-2", email: "owner@example.test" }))
+    })
+    vi.stubGlobal("fetch", fetch)
     render(<Providers><UsersPage /></Providers>)
-    await user.click(screen.getByRole("button", { name: "新建用户" }))
-    await user.type(screen.getByLabelText("用户名 *"), "bob")
-    await user.click(screen.getByRole("button", { name: "创建" }))
+    expect(screen.getByLabelText("激活邮箱")).toHaveValue("owner@example.test")
+    await userEvent.setup().click(screen.getByRole("button", { name: "创建" }))
     await screen.findByText("账号详情 · bob")
-    expect(await screen.findByText(secret)).toBeInTheDocument()
+    expect(screen.queryByText(secret)).not.toBeInTheDocument()
     expect(JSON.stringify({ ...sessionStorage })).not.toContain(secret)
   })
 

@@ -14,7 +14,6 @@ import SemanticBadge from "@/components/semantic-badge"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Checkbox } from "@/components/ui/checkbox"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -36,6 +35,7 @@ import {
   apiSend,
   type AdminUserSession,
   type CreateUserResponse,
+  usersV2Path,
   type DeactivateRequest,
   type ClaimRequest,
   type PageResult,
@@ -45,7 +45,7 @@ import {
   type UserProfileRequest,
 } from "@/lib/api"
 import { useSession } from "@/lib/auth"
-import { clearDraft, consumeDraft, saveDraft, saveDraftWithoutPassword, withoutPassword } from "@/lib/drafts"
+import { clearDraft, consumeDraft, saveDraft } from "@/lib/drafts"
 import { notify } from "@/lib/notify"
 import { useI18n } from "@/lib/i18n"
 import { useOneTimeValue } from "@/hooks/use-one-time-value"
@@ -53,24 +53,19 @@ import { useOneTimeValue } from "@/hooks/use-one-time-value"
 const ADMIN_ROLE = "admin"
 const OASIS_OPERATOR_ROLE = "oasis-admin-operator"
 
-/** 建号表单草稿：初始密码留空 = 服务端生成（明文仅返回一次）。 */
-type CreateDraft = {
-  userName: string
-  email: string
-  displayName: string
-  password: string
-  grantAdminRole: boolean
-  activateByEmail: boolean
-}
-
+type CreateDraft = { email: string; displayName: string }
 type ProfileFields = { email: string; displayName: string }
 type ProfileBase = ProfileFields & { etag: string | null }
 
 function profileFields(user: UserDetail): ProfileFields {
-  return { email: user.email ?? "", displayName: user.displayName === undefined ? user.nickname ?? "" : user.displayName ?? "" }
+  return { email: user.email ?? "", displayName: user.displayName ?? "" }
 }
 
-const EMPTY_CREATE: CreateDraft = { userName: "", email: "", displayName: "", password: "", grantAdminRole: false, activateByEmail: false }
+function accountLabel(user: Pick<UserSummary, "displayName" | "id">): string {
+  return user.displayName || user.id
+}
+
+const EMPTY_CREATE: CreateDraft = { email: "", displayName: "" }
 const EMPTY_CLAIM: ClaimRequest = { claimType: "panda:", claimValue: "", scope: "api" }
 
 /** 详情是否处于需要解锁的状态（存在未过期的 LockoutEnd，或失败计数未清）。 */
@@ -99,7 +94,7 @@ export default function UsersPage() {
   const status = searchParams.get("status") ?? ""
   const page = Math.max(1, Number(searchParams.get("page") ?? "1") || 1)
   const detailUserId = searchParams.get("user")
-  // 排序键与 server 白名单(userName/email/createdAt)一一对应,入口只有表头按钮。
+  // 排序键与 server 白名单(displayName/email/createdAt)一一对应,入口只有表头按钮。
   const sort = searchParams.get("sort") ?? ""
   const dir = searchParams.get("dir") === "desc" ? "desc" : "asc"
 
@@ -181,7 +176,7 @@ export default function UsersPage() {
       // 服务端排序(#31):键来自表头按钮白名单,直接进参数。
       if (sort) params.set("orderBy", sort)
       if (sort) params.set("order", dir)
-      return apiGet<PageResult<UserSummary>>(`/admin/api/users?${params}`)
+      return apiGet<PageResult<UserSummary>>(`${usersV2Path}?${params}`)
     },
     retry: false,
   })
@@ -192,13 +187,15 @@ export default function UsersPage() {
   const detailQuery = useQuery({
     queryKey: ["users-detail", detailUserId],
     queryFn: async () => {
+      if (!detailUserId) throw new Error(t("账号未选中"))
+      const id = encodeURIComponent(detailUserId)
       const [versioned, userClaims] = await Promise.all([
-        apiGetVersioned<UserDetail>(`/admin/api/users/${detailUserId}`),
-        apiGet<UserClaim[]>(`/admin/api/users/${detailUserId}/claims`),
+        apiGetVersioned<UserDetail>(`${usersV2Path}/${id}`),
+        apiGet<UserClaim[]>(`/admin/api/users/${id}/claims`),
       ])
       return { user: versioned.data, etag: versioned.etag, claims: userClaims }
     },
-    enabled: detailUserId !== null,
+    enabled: Boolean(detailUserId),
     retry: false,
   })
   const detail = (detailUserId ? detailQuery.data?.user : undefined) ?? null
@@ -249,7 +246,7 @@ export default function UsersPage() {
 
   // 排序表头(#31):同列切换方向,异列回 asc。
   const toggleSort = useCallback(
-    (key: "userName" | "email" | "createdAt") => {
+    (key: "displayName" | "email" | "createdAt") => {
       if (sort === key) updateParams({ sort: key, dir: dir === "asc" ? "desc" : "asc" })
       else updateParams({ sort: key, dir: "asc" })
     },
@@ -268,7 +265,7 @@ export default function UsersPage() {
     const saved = consumeDraft<CreateDraft>("users.create")
     if (saved) {
       setCreating(true)
-      setDraft(withoutPassword(saved))
+      setDraft({ email: saved.email ?? "", displayName: saved.displayName ?? "" })
     }
   }, [])
 
@@ -300,30 +297,26 @@ export default function UsersPage() {
   }
 
   async function submitCreate() {
-    if (draft.activateByEmail ? !draft.email.trim() : !draft.userName.trim()) {
-      notify.error(draft.activateByEmail ? t("激活邮箱不能为空") : t("用户名不能为空"))
+    const email = draft.email.trim()
+    if (!email) {
+      notify.error(t("激活邮箱不能为空"))
       return
     }
     const operation = passwordNotice.begin()
     setBusy(true)
-    saveDraftWithoutPassword("users.create", draft)
+    saveDraft("users.create", draft)
     try {
-      const email = draft.email.trim() || null
-      const displayName = draft.displayName.trim() || null
-      const response = await apiSend<CreateUserResponse>("POST", "/admin/api/users", draft.activateByEmail
-        ? { email, displayName, activateByEmail: true }
-        : { userName: draft.userName.trim(), email, displayName, password: draft.password || null, grantAdminRole: draft.grantAdminRole })
+      const response = await apiSend<CreateUserResponse>("POST", usersV2Path, {
+        email, displayName: draft.displayName.trim() || null,
+      })
       clearDraft("users.create")
       if (operation.current()) {
         setCreating(false)
         setDraft(EMPTY_CREATE)
-        if (response.password) operation.reveal(response.password, response.id)
         updateParams({ user: response.id })
       }
       await refreshAfterMutation()
-      notify.success(draft.activateByEmail
-        ? t("账号已创建。请让本人在 PandaAuth 登录页使用邮箱激活。")
-        : t("账号已创建"))
+      notify.success(t("账号已创建。请让本人在 PandaAuth 登录页使用邮箱激活。"))
     } catch (cause) {
       notify.failure(toUserMessage(cause))
     } finally {
@@ -390,7 +383,7 @@ export default function UsersPage() {
     setBusy(true)
     try {
       const request: DeactivateRequest = { confirmUserId }
-      await apiSend("POST", `/admin/api/users/${encodeURIComponent(user.id)}/deactivate`, request)
+      await apiSend("POST", `${usersV2Path}/${encodeURIComponent(user.id)}/deactivate`, request)
       setDeactivateTarget(null)
       setDeactivateInput("")
       await refreshAfterMutation(user.id)
@@ -452,7 +445,7 @@ export default function UsersPage() {
   async function confirmAssignOasisOperator(user: UserDetail) {
     const path = `/admin/api/users/${encodeURIComponent(user.id)}`
     const readRoles = async () => {
-      const current = await apiGet<UserDetail>(path)
+      const current = await apiGet<UserDetail>(`${usersV2Path}/${encodeURIComponent(user.id)}`)
       if (!me?.canAssignOasisOperator || current.id !== me.subject || current.id !== user.id ||
           current.status !== 0 || !current.roles.includes(ADMIN_ROLE)) {
         throw new Error(t("账号或角色已变化，请重新确认。"))
@@ -530,7 +523,7 @@ export default function UsersPage() {
     <div className="space-y-6">
       <TenantTotpPolicy />
       <FilterToolbar
-        searchPlaceholder={t("搜索（用户名 / 邮箱）")}
+        searchPlaceholder={t("搜索（账号 ID / 邮箱 / 显示名）")}
         selects={[
           {
             key: "status",
@@ -558,38 +551,18 @@ export default function UsersPage() {
           <CardHeader>
             <CardTitle className="text-base">{t("新建用户")}</CardTitle>
             <CardDescription>
-              {draft.activateByEmail
-                ? t("账号持有人在 PandaAuth 登录页验证邮箱并设置密码。")
-                : t("初始密码留空则由服务端生成（仅显示一次）；邮箱变更无关——新建账号的邮箱一律视为未验证。")}
+              {t("账号持有人在 PandaAuth 登录页验证邮箱并设置密码。")}
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-4 sm:grid-cols-2">
-            <label className="flex items-center gap-2 text-sm sm:col-span-2">
-              <Checkbox
-                checked={draft.activateByEmail}
-                onCheckedChange={(checked) => setDraft((current) => ({
-                  ...current, activateByEmail: checked === true, password: "", grantAdminRole: false,
-                }))}
-              />
-              {t("由账号持有人通过邮箱激活")}
-            </label>
-            {!draft.activateByEmail && <div className="grid gap-1.5">
-              <Label htmlFor="create-userName">{t("用户名 *")}</Label>
-              <Input
-                id="create-userName"
-                value={draft.userName}
-                onChange={(event) => setDraft({ ...draft, userName: event.target.value })}
-                placeholder={t("登录名")}
-              />
-            </div>}
             <div className="grid gap-1.5">
-              <Label htmlFor="create-email">{draft.activateByEmail ? t("激活邮箱") : t("邮箱")}</Label>
+              <Label htmlFor="create-email">{t("激活邮箱")}</Label>
               <Input
                 id="create-email"
                 type="email"
                 value={draft.email}
                 onChange={(event) => setDraft({ ...draft, email: event.target.value })}
-                placeholder={draft.activateByEmail ? "user@example.com" : t("user@example.com（可留空）")}
+                placeholder="user@example.com"
               />
             </div>
             <div className="grid gap-1.5">
@@ -600,27 +573,8 @@ export default function UsersPage() {
                 onChange={(event) => setDraft({ ...draft, displayName: event.target.value })}
               />
             </div>
-            {!draft.activateByEmail && <>
-            <div className="grid gap-1.5">
-              <Label htmlFor="create-password">{t("初始密码")}</Label>
-              <Input
-                id="create-password"
-                type="text"
-                value={draft.password}
-                onChange={(event) => setDraft({ ...draft, password: event.target.value })}
-                placeholder={t("留空自动生成")}
-              />
-            </div>
-            <label className="flex items-center gap-2 self-end text-sm">
-              <Checkbox
-                checked={draft.grantAdminRole}
-                onCheckedChange={(checked) => setDraft({ ...draft, grantAdminRole: checked === true })}
-              />
-              {t("创建后授予管理员角色")}
-            </label>
-            </>}
             <div className="flex gap-2 sm:col-span-2">
-              <Button disabled={busy || !(draft.activateByEmail ? draft.email.trim() : draft.userName.trim())} onClick={() => void submitCreate()}>
+              <Button disabled={busy || !draft.email.trim()} onClick={() => void submitCreate()}>
                 {t("创建")}
               </Button>
               <Button
@@ -644,8 +598,8 @@ export default function UsersPage() {
             <TableHeader>
               <TableRow className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
                 <TableHead className="px-4 py-3 font-medium">
-                  <Button type="button" variant="ghost" size="sm" className="h-auto justify-start px-0 font-medium" onClick={() => toggleSort("userName")}>
-                    {t("用户名")}{sort === "userName" ? (dir === "asc" ? " ↑" : " ↓") : ""}
+                  <Button type="button" variant="ghost" size="sm" className="h-auto justify-start px-0 font-medium" onClick={() => toggleSort("displayName")}>
+                    {t("显示名")}{sort === "displayName" ? (dir === "asc" ? " ↑" : " ↓") : ""}
                   </Button>
                 </TableHead>
                 <TableHead className="px-4 py-3 font-medium">
@@ -669,9 +623,9 @@ export default function UsersPage() {
                     <button type="button" className="text-left underline-offset-4 hover:underline focus-visible:outline-2"
                       ref={node => { if (node) usersById.current.set(user.id, node); else usersById.current.delete(user.id) }}
                       onClick={() => updateParams({ user: user.id })}>
-                      {user.userName}
+                      {accountLabel(user)}
                     </button>
-                    <span className="ml-2 text-xs text-muted-foreground">{(user.displayName === undefined ? user.nickname : user.displayName) || t("未设置名称")}</span>
+                    {user.displayName && user.displayName !== user.id && <span className="block break-all text-xs text-muted-foreground">{user.id}</span>}
                   </TableCell>
                   <TableCell className="px-4 py-3 text-muted-foreground">{user.email ?? "—"}</TableCell>
                   <TableCell className="px-4 py-3">
@@ -695,7 +649,7 @@ export default function UsersPage() {
                               {user.status === 1 ? t("解冻") : t("冻结")}
                             </Button>
                           }
-                          title={user.status === 1 ? t("解冻用户 {name}？", { name: user.userName }) : t("冻结用户 {name}？", { name: user.userName })}
+                          title={user.status === 1 ? t("解冻用户 {name}？", { name: accountLabel(user) }) : t("冻结用户 {name}？", { name: accountLabel(user) })}
                           description={user.status === 1 ? t("解冻后账号可正常登录。") : t("其全部登录令牌将立即失效。")}
                           confirmLabel={user.status === 1 ? t("解冻") : t("冻结")}
                           successMessage={user.status === 1 ? t("已解冻") : t("已冻结")}
@@ -707,7 +661,7 @@ export default function UsersPage() {
                               {t("重置密码")}
                             </Button>
                           }
-                          title={t("为用户 {name} 生成新密码？", { name: user.userName })}
+                          title={t("为用户 {name} 生成新密码？", { name: accountLabel(user) })}
                           description={t("当前密码将失效，其所有会话将被强制下线。新密码仅显示一次。")}
                           confirmLabel={t("生成新密码")}
                           successMessage={t("新密码已生成")}
@@ -781,7 +735,7 @@ export default function UsersPage() {
       )}
 
       <ContextPanel closeLabel={t("关闭")} open={detailUserId !== null} guard={panelGuard} objectId={detailUserId ?? undefined}
-        title={detail ? t("账号详情 · {name}", { name: detail.userName }) : t("用户管理")}
+        title={detail ? t("账号详情 · {name}", { name: accountLabel(detail) }) : t("用户管理")}
         description={detail?.email ?? undefined} returnFocusRef={returnFocusRef}
         status={busy || claimsBusy ? "saving" : detailError ? "error" : detailQuery.isPending ? "loading" : "ready"}>
         <div className="space-y-4">
@@ -802,11 +756,11 @@ export default function UsersPage() {
                   {t("身份标识：")}<code className="rounded bg-muted px-1.5 py-0.5 text-xs">{detail.id}</code>
                 </p>
                 {detail.status !== 2 && (
-                  <UserPlatformAccess userId={detail.id} userName={detail.userName}
+                  <UserPlatformAccess userId={detail.id} accountLabel={accountLabel(detail)}
                     readOnly={!me?.subject || detail.id === me.subject} />
                 )}
                 {detail.status !== 2 && (
-                  <AccountApplicationAccess account={{ subject: detail.id, displayName: detail.userName }} />
+                  <AccountApplicationAccess account={{ subject: detail.id, displayName: accountLabel(detail) }} />
                 )}
                 <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
                   <span>{t("角色：")}</span>
@@ -821,7 +775,7 @@ export default function UsersPage() {
                     detail.roles.includes(ADMIN_ROLE) && !detail.roles.includes(OASIS_OPERATOR_ROLE) && (
                     <ConfirmAction
                       trigger={<Button variant="outline" size="sm">{t("授予 Oasis 管理员访问权限")}</Button>}
-                      title={t("为 {name} 添加 Oasis 操作员角色？", { name: detail.userName })}
+                      title={t("为 {name} 添加 Oasis 操作员角色？", { name: accountLabel(detail) })}
                       description={t("确认后需要完成身份验证。角色变更将吊销此账号的全部令牌。")}
                       confirmLabel={t("授予 Oasis 管理员访问权限")}
                       successMessage={t("角色已更新")}
@@ -837,8 +791,8 @@ export default function UsersPage() {
                         </Button>
                       }
                       title={detail.roles.includes(ADMIN_ROLE)
-                        ? t("移除用户 {name} 的管理员角色？", { name: detail.userName })
-                        : t("授予用户 {name} 的管理员角色？", { name: detail.userName })}
+                        ? t("移除用户 {name} 的管理员角色？", { name: accountLabel(detail) })
+                        : t("授予用户 {name} 的管理员角色？", { name: accountLabel(detail) })}
                       description={t("变更将吊销其全部令牌（立即生效）。")}
                       confirmLabel={detail.roles.includes(ADMIN_ROLE) ? t("移除管理员") : t("设为管理员")}
                       successMessage={t("角色已更新")}
@@ -867,7 +821,7 @@ export default function UsersPage() {
                             {t("解锁")}
                           </Button>
                         }
-                        title={t("解锁用户 {name}？", { name: detail.userName })}
+                        title={t("解锁用户 {name}？", { name: accountLabel(detail) })}
                         description={t("将清除临时锁定与连续失败计数。")}
                         confirmLabel={t("解锁")}
                         successMessage={t("已解锁")}
@@ -881,7 +835,7 @@ export default function UsersPage() {
                             {t("重置两步验证")}
                           </Button>
                         }
-                        title={t("重置用户 {name} 的两步验证？", { name: detail.userName })}
+                        title={t("重置用户 {name} 的两步验证？", { name: accountLabel(detail) })}
                         description={detail.id === me?.subject
                           ? t("将关闭 2FA 并吊销其全部令牌（该账号会被强制下线，包括你当前的管理台会话）。")
                           : t("将关闭 2FA 并吊销其全部令牌（该账号会被强制下线）。")}
@@ -898,7 +852,7 @@ export default function UsersPage() {
                             {t("下线全部会话")}
                           </Button>
                         }
-                        title={t("将用户 {name} 的全部会话下线？", { name: detail.userName })}
+                        title={t("将用户 {name} 的全部会话下线？", { name: accountLabel(detail) })}
                         description={t("仅吊销其全部令牌（立即生效），账号状态与凭据不变；该用户需重新登录才能再访问。")}
                         confirmLabel={t("下线全部会话")}
                         successMessage={t("已下线全部会话")}
@@ -980,7 +934,7 @@ export default function UsersPage() {
           {detail && editingProfile && (
             <Card>
               <CardHeader>
-                <CardTitle className="text-base">{t("编辑资料 · {name}", { name: detail.userName })}</CardTitle>
+                <CardTitle className="text-base">{t("编辑资料 · {name}", { name: accountLabel(detail) })}</CardTitle>
                 <CardDescription>
                   {t("保存后该用户全部令牌立即失效。邮箱变更会重置「邮箱已验证」；留空即清空该字段。")}
                 </CardDescription>
@@ -1107,7 +1061,7 @@ export default function UsersPage() {
               void requestEmailRecovery(emailRecoveryTarget, emailRecoveryAddress)
           }}>
             <div className="grid gap-2">
-              <p className="text-sm">{emailRecoveryTarget?.displayName || emailRecoveryTarget?.userName} · {emailRecoveryTarget?.id}</p>
+              <p className="text-sm">{emailRecoveryTarget?.displayName && `${emailRecoveryTarget.displayName} · `}{emailRecoveryTarget?.id}</p>
               <Label htmlFor="email-recovery-target">{t("新邮箱")}</Label>
               <Input id="email-recovery-target" type="email" required maxLength={256}
                 value={emailRecoveryAddress} onChange={(event) => setEmailRecoveryAddress(event.target.value)} />
@@ -1131,7 +1085,7 @@ export default function UsersPage() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{t("注销账号 {name}？", { name: deactivateTarget?.userName ?? "" })}</DialogTitle>
+            <DialogTitle>{t("注销账号 {name}？", { name: deactivateTarget ? accountLabel(deactivateTarget) : "" })}</DialogTitle>
             <DialogDescription>
               {t("注销为不可恢复操作：账号将无法登录、全部会话立即失效，管理台不提供恢复入口。")}
             </DialogDescription>
