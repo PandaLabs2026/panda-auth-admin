@@ -105,6 +105,36 @@ describe("UsersPage revoke tokens", () => {
   })
 })
 
+describe("UsersPage email activation", () => {
+  it("creates an account with an email and omits legacy credentials", async () => {
+    const writes: unknown[] = []
+    vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
+      if (path === "/admin/api/session") return json({ subject: "admin-1", roles: ["admin"] })
+      if (path.startsWith("/admin/api/users?")) return json(list)
+      if (path.endsWith("/antiforgery")) return json({ token: "csrf-token" })
+      if (path === "/admin/api/users" && init?.method === "POST") {
+        writes.push(JSON.parse(String(init.body)))
+        return json({ id: "u-invited", email: "invited@example.test", password: null })
+      }
+      if (path === "/admin/api/users/u-invited") return json(detail("u-invited", "invited"))
+      if (path.endsWith("/claims") || path.endsWith("/sessions")) return json([])
+      return new Response(null, { status: 404 })
+    }))
+    const user = userEvent.setup()
+    render(<Providers><UsersPage /></Providers>)
+
+    await user.click(await screen.findByRole("button", { name: "新建用户" }))
+    await user.click(screen.getByRole("checkbox", { name: "由账号持有人通过邮箱激活" }))
+    expect(screen.queryByLabelText("用户名 *")).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("初始密码")).not.toBeInTheDocument()
+    await user.type(screen.getByLabelText("激活邮箱"), "invited@example.test")
+    await user.click(screen.getByRole("button", { name: "创建", exact: true }))
+    await waitFor(() => expect(writes).toEqual([{
+      activateByEmail: true, email: "invited@example.test", displayName: null,
+    }]))
+  })
+})
+
 describe("UsersPage deactivate", () => {
   it("requires the manually entered account ID and submits that exact value", async () => {
     const writes: unknown[] = []

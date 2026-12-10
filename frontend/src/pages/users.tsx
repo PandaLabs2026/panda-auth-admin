@@ -60,6 +60,7 @@ type CreateDraft = {
   displayName: string
   password: string
   grantAdminRole: boolean
+  activateByEmail: boolean
 }
 
 type ProfileFields = { email: string; displayName: string }
@@ -69,7 +70,7 @@ function profileFields(user: UserDetail): ProfileFields {
   return { email: user.email ?? "", displayName: user.displayName === undefined ? user.nickname ?? "" : user.displayName ?? "" }
 }
 
-const EMPTY_CREATE: CreateDraft = { userName: "", email: "", displayName: "", password: "", grantAdminRole: false }
+const EMPTY_CREATE: CreateDraft = { userName: "", email: "", displayName: "", password: "", grantAdminRole: false, activateByEmail: false }
 const EMPTY_CLAIM: ClaimRequest = { claimType: "panda:", claimValue: "", scope: "api" }
 
 /** 详情是否处于需要解锁的状态（存在未过期的 LockoutEnd，或失败计数未清）。 */
@@ -297,21 +298,19 @@ export default function UsersPage() {
   }
 
   async function submitCreate() {
-    if (!draft.userName.trim()) {
-      notify.error(t("用户名不能为空"))
+    if (draft.activateByEmail ? !draft.email.trim() : !draft.userName.trim()) {
+      notify.error(draft.activateByEmail ? t("激活邮箱不能为空") : t("用户名不能为空"))
       return
     }
     const operation = passwordNotice.begin()
     setBusy(true)
     saveDraftWithoutPassword("users.create", draft)
     try {
-      const response = await apiSend<CreateUserResponse>("POST", "/admin/api/users", {
-        userName: draft.userName.trim(),
-        email: draft.email.trim() || null,
-        displayName: draft.displayName.trim() || null,
-        password: draft.password || null,
-        grantAdminRole: draft.grantAdminRole,
-      })
+      const email = draft.email.trim() || null
+      const displayName = draft.displayName.trim() || null
+      const response = await apiSend<CreateUserResponse>("POST", "/admin/api/users", draft.activateByEmail
+        ? { email, displayName, activateByEmail: true }
+        : { userName: draft.userName.trim(), email, displayName, password: draft.password || null, grantAdminRole: draft.grantAdminRole })
       clearDraft("users.create")
       if (operation.current()) {
         setCreating(false)
@@ -320,7 +319,9 @@ export default function UsersPage() {
         updateParams({ user: response.id })
       }
       await refreshAfterMutation()
-      notify.success(t("账号已创建"))
+      notify.success(draft.activateByEmail
+        ? t("账号已创建。请让本人在 PandaAuth 登录页使用邮箱激活。")
+        : t("账号已创建"))
     } catch (cause) {
       notify.failure(toUserMessage(cause))
     } finally {
@@ -541,11 +542,22 @@ export default function UsersPage() {
           <CardHeader>
             <CardTitle className="text-base">{t("新建用户")}</CardTitle>
             <CardDescription>
-              {t("初始密码留空则由服务端生成（仅显示一次）；邮箱变更无关——新建账号的邮箱一律视为未验证。")}
+              {draft.activateByEmail
+                ? t("账号持有人在 PandaAuth 登录页验证邮箱并设置密码。")
+                : t("初始密码留空则由服务端生成（仅显示一次）；邮箱变更无关——新建账号的邮箱一律视为未验证。")}
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-4 sm:grid-cols-2">
-            <div className="grid gap-1.5">
+            <label className="flex items-center gap-2 text-sm sm:col-span-2">
+              <Checkbox
+                checked={draft.activateByEmail}
+                onCheckedChange={(checked) => setDraft((current) => ({
+                  ...current, activateByEmail: checked === true, password: "", grantAdminRole: false,
+                }))}
+              />
+              {t("由账号持有人通过邮箱激活")}
+            </label>
+            {!draft.activateByEmail && <div className="grid gap-1.5">
               <Label htmlFor="create-userName">{t("用户名 *")}</Label>
               <Input
                 id="create-userName"
@@ -553,15 +565,15 @@ export default function UsersPage() {
                 onChange={(event) => setDraft({ ...draft, userName: event.target.value })}
                 placeholder={t("登录名")}
               />
-            </div>
+            </div>}
             <div className="grid gap-1.5">
-              <Label htmlFor="create-email">{t("邮箱")}</Label>
+              <Label htmlFor="create-email">{draft.activateByEmail ? t("激活邮箱") : t("邮箱")}</Label>
               <Input
                 id="create-email"
                 type="email"
                 value={draft.email}
                 onChange={(event) => setDraft({ ...draft, email: event.target.value })}
-                placeholder={t("user@example.com（可留空）")}
+                placeholder={draft.activateByEmail ? "user@example.com" : t("user@example.com（可留空）")}
               />
             </div>
             <div className="grid gap-1.5">
@@ -572,6 +584,7 @@ export default function UsersPage() {
                 onChange={(event) => setDraft({ ...draft, displayName: event.target.value })}
               />
             </div>
+            {!draft.activateByEmail && <>
             <div className="grid gap-1.5">
               <Label htmlFor="create-password">{t("初始密码")}</Label>
               <Input
@@ -589,8 +602,9 @@ export default function UsersPage() {
               />
               {t("创建后授予管理员角色")}
             </label>
+            </>}
             <div className="flex gap-2 sm:col-span-2">
-              <Button disabled={busy || !draft.userName.trim()} onClick={() => void submitCreate()}>
+              <Button disabled={busy || !(draft.activateByEmail ? draft.email.trim() : draft.userName.trim())} onClick={() => void submitCreate()}>
                 {t("创建")}
               </Button>
               <Button
