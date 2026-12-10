@@ -128,7 +128,7 @@ describe("UsersPage email activation", () => {
     expect(screen.queryByLabelText("用户名 *")).not.toBeInTheDocument()
     expect(screen.queryByLabelText("初始密码")).not.toBeInTheDocument()
     await user.type(screen.getByLabelText("激活邮箱"), "invited@example.test")
-    await user.click(screen.getByRole("button", { name: "创建", exact: true }))
+    await user.click(screen.getByRole("button", { name: /^创建$/ }))
     await waitFor(() => expect(writes).toEqual([{
       activateByEmail: true, email: "invited@example.test", displayName: null,
     }]))
