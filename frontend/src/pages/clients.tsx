@@ -73,7 +73,12 @@ export default function ClientsPage() {
   const [permissions, setPermissions] = useState<Set<string>>(new Set())
   const secret = useOneTimeValue(clientId)
   const secretNotice = secret.value
+  const rotationResult = useRef<HTMLDivElement>(null)
   const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (secretNotice) rotationResult.current?.scrollIntoView({ block: "nearest" })
+  }, [secretNotice])
 
   // 读侧经 useQuery(P3 迁移):目录/选项常驻,详情键=[clientId](键语义取代乱序守卫——
   // 慢的旧详情只写进旧键缓存,不会覆盖新选中)。
@@ -217,16 +222,6 @@ export default function ClientsPage() {
         <p role="status" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning">
           {t("第一方/平台客户端由部署流程维护，管理台只读。")}
         </p>
-      )}
-
-      {secretNotice && (
-        <div role="status" className="flex flex-wrap items-center gap-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
-          <span className="text-warning">{t("新密钥（仅显示一次）：")}</span>
-          <code className="rounded bg-card px-2 py-1 font-mono text-base dark:bg-muted">{secretNotice}</code>
-          <Button variant="ghost" size="sm" className="ml-auto h-7" onClick={secret.clear}>
-            {t("关闭")}
-          </Button>
-        </div>
       )}
 
       {!fullConfiguration && <>
@@ -419,6 +414,15 @@ export default function ClientsPage() {
                   successMessage={t("密钥已轮换")}
                   onConfirm={rotateSecret}
                 />
+                {secretNotice && (
+                  <div ref={rotationResult} role="status" className="mt-3 flex flex-wrap items-center gap-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+                    <span className="text-warning">{t("新密钥（仅显示一次）：")}</span>
+                    <code className="min-w-0 break-all rounded bg-card px-2 py-1 font-mono text-base dark:bg-muted">{secretNotice}</code>
+                    <Button variant="ghost" size="sm" className="ml-auto h-7" onClick={secret.clear}>
+                      {t("关闭")}
+                    </Button>
+                  </div>
+                )}
               </CardContent>
             </Card>
           )}
