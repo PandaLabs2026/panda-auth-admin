@@ -184,7 +184,7 @@
   "删除后即刻生效；添加和删除 Claim 都会记录管理审计。": "Deletion is immediate; adding and removing claims are audit-logged.",
   "注销账号 {name}？": "Deactivate account {name}?",
   "注销为不可恢复操作：账号将无法登录、全部会话立即失效，管理台不提供恢复入口。": "Deactivation is irreversible: the account can no longer sign in, all sessions end immediately, and the console offers no recovery path.",
-  "如确认，请原样输入该用户的用户名": "To confirm, type the username exactly as shown",
+  "如确认，请原样输入该用户的账号 ID": "To confirm, type the account ID exactly as shown",
   "搜索角色": "Search roles",
   "共 {total} 个角色": "{total} roles in total",
   "角色目录": "Role catalog",

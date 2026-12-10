@@ -36,6 +36,7 @@ import {
   apiSend,
   type AdminUserSession,
   type CreateUserResponse,
+  type DeactivateRequest,
   type ClaimRequest,
   type PageResult,
   type UserClaim,
@@ -368,10 +369,11 @@ export default function UsersPage() {
     }
   }
 
-  async function deactivate(user: UserDetail) {
+  async function deactivate(user: UserDetail, confirmUserId: string) {
     setBusy(true)
     try {
-      await apiSend("POST", `/admin/api/users/${user.id}/deactivate`, { confirmUserName: user.userName })
+      const request: DeactivateRequest = { confirmUserId }
+      await apiSend("POST", `/admin/api/users/${encodeURIComponent(user.id)}/deactivate`, request)
       setDeactivateTarget(null)
       setDeactivateInput("")
       await refreshAfterMutation(user.id)
@@ -1065,12 +1067,12 @@ export default function UsersPage() {
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-1.5">
-            <Label htmlFor="deactivate-confirm">{t("如确认，请原样输入该用户的用户名")}</Label>
+            <Label htmlFor="deactivate-confirm">{t("如确认，请原样输入该用户的账号 ID")}</Label>
             <Input
               id="deactivate-confirm"
               value={deactivateInput}
               onChange={(event) => setDeactivateInput(event.target.value)}
-              placeholder={deactivateTarget?.userName}
+              placeholder={deactivateTarget?.id}
               autoComplete="off"
             />
           </div>
@@ -1080,8 +1082,8 @@ export default function UsersPage() {
             </Button>
             <Button
               variant="destructive"
-              disabled={busy || deactivateTarget === null || deactivateInput !== deactivateTarget.userName}
-              onClick={() => deactivateTarget && void deactivate(deactivateTarget)}
+              disabled={busy || deactivateTarget === null || deactivateInput !== deactivateTarget.id}
+              onClick={() => deactivateTarget && void deactivate(deactivateTarget, deactivateInput)}
             >
               {t("注销账号")}
             </Button>

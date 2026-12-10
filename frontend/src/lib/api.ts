@@ -329,7 +329,7 @@ export type UserRolesRequest = { roles: string[] }
 /** 资料编辑 PUT 全量语义：每个字段携带最终值，null 即清空。 */
 export type UserProfileRequest = { email?: string | null; displayName?: string | null }
 
-export type DeactivateRequest = { confirmUserName: string }
+export type DeactivateRequest = { confirmUserId: string }
 
 export type LoginLogEntry = {
   id: number

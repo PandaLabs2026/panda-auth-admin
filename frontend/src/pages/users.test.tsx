@@ -105,6 +105,39 @@ describe("UsersPage revoke tokens", () => {
   })
 })
 
+describe("UsersPage deactivate", () => {
+  it("requires the manually entered account ID and submits that exact value", async () => {
+    const writes: unknown[] = []
+    vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
+      if (path === "/admin/api/session") return json({ subject: "admin-1", roles: ["admin"] })
+      if (path.startsWith("/admin/api/users?")) return json(list)
+      if (path === "/admin/api/users/u-1") return json(detail("u-1", "alice"))
+      if (path.endsWith("/claims") || path.endsWith("/sessions")) return json([])
+      if (path.endsWith("/antiforgery")) return json({ token: "csrf-token" })
+      if (path.endsWith("/u-1/deactivate")) {
+        writes.push(JSON.parse(String(init?.body)))
+        return json({ ...detail("u-1", "alice"), status: 2 })
+      }
+      return new Response(null, { status: 404 })
+    }))
+
+    const user = userEvent.setup()
+    render(<Providers><UsersPage /></Providers>)
+    await user.click(await screen.findByText("alice"))
+    await user.click(await screen.findByRole("button", { name: "注销账号" }))
+
+    const dialog = within(await screen.findByRole("dialog", { name: "注销账号 alice？" }))
+    const confirmation = dialog.getByRole("textbox")
+    const submit = dialog.getByRole("button", { name: "注销账号" })
+    await user.type(confirmation, "alice")
+    expect(submit).toBeDisabled()
+    await user.clear(confirmation)
+    await user.type(confirmation, "u-1")
+    await user.click(submit)
+    await waitFor(() => expect(writes).toEqual([{ confirmUserId: "u-1" }]))
+  })
+})
+
 describe("Oasis operator assignment", () => {
   const label = "授予 Oasis 管理员访问权限"
   function setup(subject = "u-1", eligible = true) {
