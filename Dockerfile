@@ -39,10 +39,12 @@ RUN dotnet publish panda-auth-admin/src/PandaAuth.Admin -c Release -o /app --no-
 
 # ================= 运行阶段 =================
 # .NET/ASP.NET 安全补丁 10.0.13；与 Server 共用不可变运行时基线（2026-10-22 核验）。
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.15@sha256:bfd912c83295ce66d4b706ebb8541b9f14259b0e76fbb88b2751f58ce2399d2e AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16@sha256:e4f02c02f087efd118ac2d279306df7ef2c686945dd9e42e53a5666564830cd7 AS runtime
 LABEL org.opencontainers.image.source="https://github.com/PandaLabs2026/panda-auth-admin"
 LABEL cc.pandalabs.auth.schema-floor="online-signing-v1"
 RUN apt-get update \
+    && apt-get install -y --no-install-recommends --only-upgrade \
+        libc6=2.39-0ubuntu8.13 libc-bin=2.39-0ubuntu8.13 \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
