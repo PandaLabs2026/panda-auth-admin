@@ -8,6 +8,7 @@
   <ItemGroup>
     <!-- OIDC 客户端接入（版本见 Directory.Packages.props）；前端产物由 frontend/ 构建输出到 wwwroot/admin -->
     <PackageReference Include="OpenIddict.AspNetCore" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
     <PackageReference Include="OpenIddict.Client.SystemNetHttp" />
   </ItemGroup>
 
