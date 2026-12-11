@@ -44,7 +44,7 @@ it("preserves the real English preference on an unavailable session without moun
 })
 
 it("resume with unchanged identity keeps the workspace and skips the cache rewrite", async () => {
-  const first = adminSession({ email: "a@pandalabs.cn", nickname: null })
+  const first = adminSession({ email: "a@pandalabs.cn" })
   const me = vi.spyOn(sessionApi, "me").mockResolvedValue(first)
   const client = view()
   await screen.findByText("private")
@@ -58,16 +58,16 @@ it("resume with unchanged identity keeps the workspace and skips the cache rewri
   expect(screen.queryByText("正在前往认证…")).not.toBeInTheDocument()
 })
 it("resume with changed roles refreshes the session without navigation", async () => {
-  const me = vi.spyOn(sessionApi, "me").mockResolvedValue(adminSession({ roles: ["panda-auth-admin"], nickname: null }))
+  const me = vi.spyOn(sessionApi, "me").mockResolvedValue(adminSession({ roles: ["panda-auth-admin"] }))
   const client = view()
   await screen.findByText("private")
-  me.mockResolvedValue(adminSession({ roles: [], nickname: null }))
+  me.mockResolvedValue(adminSession({ roles: [] }))
   await act(async () => { window.dispatchEvent(new Event("focus")); await Promise.resolve() })
   await waitFor(() => expect(client.getQueryData<Session | null>(["session"])?.roles).toEqual([]))
   expect(screen.getByText("private")).toBeInTheDocument()
 })
 it("anonymous resume challenges exactly once and presents the quiet stage text", async () => {
-  const me = vi.spyOn(sessionApi, "me").mockResolvedValue(adminSession({ nickname: null }))
+  const me = vi.spyOn(sessionApi, "me").mockResolvedValue(adminSession())
   const start = vi.spyOn(adminAuthNavigation, "start").mockReturnValue(true)
   view()
   await screen.findByText("private")

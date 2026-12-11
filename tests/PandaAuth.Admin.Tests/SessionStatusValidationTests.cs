@@ -26,9 +26,11 @@ public sealed class SessionStatusValidationTests
     [InlineData(HttpStatusCode.OK, HttpStatusCode.OK, null, null, """{"sub":"fixture-user","display_name":"Administrator"}""", true, "Administrator")]
     [InlineData(HttpStatusCode.OK, HttpStatusCode.OK, null, null, """{"sub":"fixture-user","display_name":null}""", true, null)]
     [InlineData(HttpStatusCode.OK, HttpStatusCode.BadGateway, null, null, """{"sub":"other-user","display_name":"Other name"}""")]
+    [InlineData(HttpStatusCode.OK, HttpStatusCode.BadGateway, null, null, """{"sub":"other-user"}""")]
+    [InlineData(HttpStatusCode.OK, HttpStatusCode.BadGateway, null, null, "{}")]
     public async Task SessionStatus_ValidatesIssuedTokensBeforeReportingAuthenticated(
         HttpStatusCode upstream, HttpStatusCode expected, string? appHomeUrl, string? expectedHomeUrl,
-        string userinfo = "{}", bool expectsDisplayName = false, string? displayName = null)
+        string userinfo = """{"sub":"fixture-user"}""", bool expectsDisplayName = false, string? displayName = null)
     {
         var calls = 0;
         using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
@@ -59,6 +61,7 @@ public sealed class SessionStatusValidationTests
         ]);
         var identity = new ClaimsIdentity([
             new Claim("sub", "fixture-user"), new Claim("role", "admin"),
+            new Claim("name", "old-login"), new Claim(PandaAuthClaims.Nickname, "old-alias"),
             new Claim(AdminSessionLifecycle.SessionIdClaimType, Guid.NewGuid().ToString("N")),
             new Claim(AdminSessionLifecycle.StartedAtClaimType, DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString()),
             new Claim(PandaAuthClaims.SsoSessionId, Guid.NewGuid().ToString("N")),
@@ -73,6 +76,8 @@ public sealed class SessionStatusValidationTests
         {
             var payload = await response.Content.ReadFromJsonAsync<JsonElement>();
             Assert.Equal("fixture-user", payload.GetProperty("subject").GetString());
+            Assert.False(payload.TryGetProperty("name", out _));
+            Assert.False(payload.TryGetProperty("nickname", out _));
             Assert.Equal(expectedHomeUrl, payload.GetProperty("portalHomeUrl").GetString());
             Assert.Equal(expectsDisplayName, payload.TryGetProperty("displayName", out var name));
             if (expectsDisplayName) Assert.Equal(displayName, name.GetString());

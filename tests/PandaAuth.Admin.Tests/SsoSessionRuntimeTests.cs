@@ -177,7 +177,7 @@ public sealed class SsoSessionRuntimeTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.AbsolutePath;
-            if (path == PandaAuthEndpoints.Userinfo) return Json("{}");
+            if (path == PandaAuthEndpoints.Userinfo) return Json("""{"sub":"fixture-user"}""");
             if (path == PandaAuthEndpoints.Revocation) return new(HttpStatusCode.NoContent);
             if (path == "/connect/token") return Json("{\"access_token\":\"fixture-token\",\"expires_in\":300}");
             if (state.Unavailable || (state.RevokeUnavailable && path == PandaAuthSessionApi.SsoRevoke)) return new(HttpStatusCode.ServiceUnavailable);

@@ -214,6 +214,41 @@ public class RouteGuardTests
     }
 
     [Fact]
+    public async Task UserDirectoryV2ForwardsVersionedPathsAndGuardsCreation()
+    {
+        using var factory = new ProxySpyFactory();
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("Cookie", "PandaAuth.Admin=" + factory.MintSessionCookie());
+        const string route = "/admin/api/v2/users";
+        const string body = """{"email":"fixture@example.test","displayName":"Fixture account"}""";
+
+        using var denied = await client.PostAsync(route, new StringContent(body, Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.BadRequest, denied.StatusCode);
+        Assert.Empty(factory.Spy.Requests);
+        using var list = await client.GetAsync(route + "?query=account-id");
+        using var detail = await client.GetAsync(route + "/user%2Fchild%3Fx%3D1");
+        var antiforgery = await client.GetFromJsonAsync<AntiforgeryResponse>("/admin/api/antiforgery");
+        Assert.NotNull(antiforgery);
+        using var create = new HttpRequestMessage(HttpMethod.Post, route)
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json"),
+        };
+        create.Headers.Add("X-XSRF-Token", antiforgery.Token);
+        using var created = await client.SendAsync(create);
+        Assert.Equal(HttpStatusCode.OK, list.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, detail.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        Assert.Collection(factory.Spy.Requests,
+            request => Assert.Equal(PandaAuthAdminApi.UsersV2 + "?query=account-id", request.Uri.PathAndQuery),
+            request => Assert.Equal(PandaAuthAdminApi.UserV2("user/child?x=1"), request.Uri.PathAndQuery),
+            request =>
+            {
+                Assert.Equal(PandaAuthAdminApi.UsersV2, request.Uri.PathAndQuery);
+                Assert.Equal(body, request.Body);
+            });
+    }
+
+    [Fact]
     public async Task TenantApplicationAdminReadsForwardOnlyTheSharedPaths()
     {
         using var factory = new ProxySpyFactory();
@@ -266,6 +301,7 @@ public class RouteGuardTests
 
     [Theory]
     [InlineData("accounts")]
+    [InlineData("accounts-v2")]
     [InlineData("operations")]
     public async Task TenantApplicationAdminListsPreservePageAndCanonicalHost(string section)
     {
@@ -280,9 +316,12 @@ public class RouteGuardTests
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var request = Assert.Single(factory.Spy.Requests);
-        Assert.Equal(section == "accounts"
-            ? PandaAuthAdminApi.TenantApplicationAdminAccounts("app/deceptive")
-            : PandaAuthAdminApi.TenantApplicationAdminOperations("app/deceptive"), request.Uri.AbsolutePath);
+        Assert.Equal(section switch
+        {
+            "accounts" => PandaAuthAdminApi.TenantApplicationAdminAccounts("app/deceptive"),
+            "accounts-v2" => PandaAuthAdminApi.TenantApplicationAdminAccountsV2("app/deceptive"),
+            _ => PandaAuthAdminApi.TenantApplicationAdminOperations("app/deceptive"),
+        }, request.Uri.AbsolutePath);
         Assert.Equal("?page=2&pageSize=1", request.Uri.Query);
         Assert.Equal("t0000-auth.pandacloud.cc", request.Host);
     }

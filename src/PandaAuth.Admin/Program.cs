@@ -551,9 +551,7 @@ app.MapGet("/admin/api/session", async (HttpContext context, AdminApiProxy proxy
     var response = new Dictionary<string, object?>
     {
         ["subject"] = subject,
-        ["name"] = context.User.FindFirst(Claims.Name)?.Value,
         ["email"] = context.User.FindFirst(Claims.Email)?.Value,
-        ["nickname"] = context.User.FindFirst(PandaAuthClaims.Nickname)?.Value,
         ["roles"] = context.User.FindAll(Claims.Role).Select(claim => claim.Value).ToArray(),
         ["portalHomeUrl"] = portalHomeUrl,
         ["canAssignOasisOperator"] = AdminSessionIdentity.CanAssignOasisOperator(
@@ -760,6 +758,8 @@ async Task<IResult> ForwardTenantApplicationAdminListAsync(
 
 tenantApplicationAdminRoutes.MapGet("/{instanceKey}/accounts", (HttpContext context, AdminApiProxy proxy, string instanceKey)
     => ForwardTenantApplicationAdminListAsync(context, proxy, instanceKey, PandaAuthAdminApi.TenantApplicationAdminAccounts));
+tenantApplicationAdminRoutes.MapGet("/{instanceKey}/accounts-v2", (HttpContext context, AdminApiProxy proxy, string instanceKey)
+    => ForwardTenantApplicationAdminListAsync(context, proxy, instanceKey, PandaAuthAdminApi.TenantApplicationAdminAccountsV2));
 tenantApplicationAdminRoutes.MapGet("/{instanceKey}/operations", (HttpContext context, AdminApiProxy proxy, string instanceKey)
     => ForwardTenantApplicationAdminListAsync(context, proxy, instanceKey, PandaAuthAdminApi.TenantApplicationAdminOperations));
 
@@ -771,6 +771,15 @@ tenantApplicationAdminRoutes.MapPut("/{instanceKey}/accounts/{subject}",
     (HttpContext context, AdminApiProxy proxy, string instanceKey, string subject)
         => WithAntiforgeryAsync(context,
             () => ForwardTenantApplicationAdminAccountAsync(context, proxy, instanceKey, subject, HttpMethod.Put)));
+
+app.MapGet("/admin/api/v2/users", (HttpContext ctx, AdminApiProxy proxy)
+    => proxy.ForwardAsync(PandaAuthAdminApi.UsersV2 + ctx.Request.QueryString.Value, HttpMethod.Get));
+
+app.MapGet("/admin/api/v2/users/{id}", (string id, AdminApiProxy proxy)
+    => proxy.ForwardAsync(PandaAuthAdminApi.UserV2(NormalizeRouteValue(id)), HttpMethod.Get));
+
+app.MapPost("/admin/api/v2/users", (HttpContext ctx, AdminApiProxy proxy)
+    => WithAntiforgeryAsync(ctx, async () => await proxy.ForwardAsync(PandaAuthAdminApi.UsersV2, HttpMethod.Post, await ReadJsonBodyAsync(ctx))));
 
 app.MapGet("/admin/api/users", (HttpContext ctx, AdminApiProxy proxy)
     => proxy.ForwardAsync(PandaAuthAdminApi.Users + ctx.Request.QueryString.Value, HttpMethod.Get));
@@ -832,11 +841,18 @@ app.MapPost("/admin/api/users/{id}/revoke-tokens", (string id, HttpContext ctx, 
 app.MapGet("/admin/api/users/{id}/sessions", (string id, AdminApiProxy proxy)
     => proxy.ForwardAsync(PandaAuthAdminApi.UserSessions(NormalizeRouteValue(id)), HttpMethod.Get));
 
+app.MapPost("/admin/api/users/{id}/email-recovery", (string id, HttpContext ctx, AdminApiProxy proxy) =>
+    WithAntiforgeryAsync(ctx, async () => await proxy.ForwardAsync(PandaAuthAdminApi.UserEmailRecovery(NormalizeRouteValue(id)),
+        HttpMethod.Post, await ReadJsonBodyAsync(ctx))));
+
 app.MapPatch("/admin/api/users/{id}/profile", (string id, HttpContext ctx, AdminApiProxy proxy) =>
     WithAntiforgeryAsync(ctx, async () => await proxy.ForwardAsync(PandaAuthAdminApi.UserProfile(NormalizeRouteValue(id)), HttpMethod.Patch, await ReadJsonBodyAsync(ctx))));
 
 app.MapPost("/admin/api/users/{id}/reset-2fa", (string id, HttpContext ctx, AdminApiProxy proxy) =>
     WithAntiforgeryAsync(ctx, async () => await proxy.ForwardAsync(PandaAuthAdminApi.UserResetTwoFactor(NormalizeRouteValue(id)), HttpMethod.Post)));
+
+app.MapPost("/admin/api/v2/users/{id}/deactivate", (string id, HttpContext ctx, AdminApiProxy proxy) =>
+    WithAntiforgeryAsync(ctx, async () => await proxy.ForwardAsync(PandaAuthAdminApi.UserDeactivateV2(NormalizeRouteValue(id)), HttpMethod.Post, await ReadJsonBodyAsync(ctx))));
 
 app.MapPost("/admin/api/users/{id}/deactivate", (string id, HttpContext ctx, AdminApiProxy proxy) =>
     WithAntiforgeryAsync(ctx, async () => await proxy.ForwardAsync(PandaAuthAdminApi.UserDeactivate(NormalizeRouteValue(id)), HttpMethod.Post, await ReadJsonBodyAsync(ctx))));

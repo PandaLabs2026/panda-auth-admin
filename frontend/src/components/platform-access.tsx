@@ -6,9 +6,9 @@ import { useI18n } from "@/lib/i18n"
 
 type PlatformAccess = { enabled: boolean }
 
-export function UserPlatformAccess({ userId, userName, readOnly }: {
+export function UserPlatformAccess({ userId, accountLabel, readOnly }: {
   userId: string
-  userName: string
+  accountLabel: string
   readOnly: boolean
 }) {
   const { t } = useI18n()
@@ -41,8 +41,8 @@ export function UserPlatformAccess({ userId, userName, readOnly }: {
         <ConfirmAction
           trigger={<Button variant="outline" size="sm">{label}</Button>}
           title={enabled
-            ? t("撤销 {name} 的平台访问资格？", { name: userName })
-            : t("授予 {name} 平台访问资格？", { name: userName })}
+            ? t("撤销 {name} 的平台访问资格？", { name: accountLabel })
+            : t("授予 {name} 平台访问资格？", { name: accountLabel })}
           description={enabled
             ? t("现有平台会话会失效，公众应用仍可使用。")
             : t("用户将获得登录平台应用的资格，应用仍按各自角色和验证规则放行。")}

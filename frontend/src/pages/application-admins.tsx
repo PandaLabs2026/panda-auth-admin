@@ -11,10 +11,10 @@ import TenantApplicationAdmin, {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { apiGet, serverError, type PageResult, type UserSummary } from "@/lib/api"
+import { apiGet, serverError, usersV2Path, type PageResult, type UserSummary } from "@/lib/api"
 import { useI18n } from "@/lib/i18n"
 
-type Administrator = { subject: string; userName: string; revision: number }
+type Administrator = { subject: string; displayName: string | null; revision: number }
 type Operation = { subject: string; actorSubject: string; active: boolean; revision: number; occurredAt: string }
 type Account = { subject: string; displayName: string }
 type View = "administrators" | "operations"
@@ -63,7 +63,7 @@ export default function ApplicationAdminsPage() {
   const appPath = selected ? applicationAdminPath + "/" + encodeURIComponent(selected.instanceKey) : ""
   const administrators = useQuery({
     queryKey: [...key, "accounts", page],
-    queryFn: () => apiGet<PageResult<Administrator>>(`${appPath}/accounts?page=${page}&pageSize=20`),
+    queryFn: () => apiGet<PageResult<Administrator>>(`${appPath}/accounts-v2?page=${page}&pageSize=20`),
     enabled: Boolean(selected) && view === "administrators",
     retry: false,
   })
@@ -75,7 +75,7 @@ export default function ApplicationAdminsPage() {
   })
   const searchResult = useQuery({
     queryKey: [...key, "search", search],
-    queryFn: () => apiGet<PageResult<UserSummary>>("/admin/api/users?" + new URLSearchParams({
+    queryFn: () => apiGet<PageResult<UserSummary>>(usersV2Path + "?" + new URLSearchParams({
       query: search, status: "0", pageSize: "20",
     })),
     enabled: Boolean(selected?.writesEnabled && search) && view === "administrators",
@@ -123,9 +123,12 @@ export default function ApplicationAdminsPage() {
           {result?.total === 0 && <p>{t(view === "administrators" ? "没有已授予权限的账号" : "没有授权记录")}</p>}
           {view === "administrators" && administrators.data && <ul className="divide-y">
             {administrators.data.items.map(row => <li key={row.subject} className="flex items-center justify-between gap-2 py-2">
-              <span className="break-all">{row.userName || row.subject}</span>
+              <span className="break-all">
+                {row.displayName || t("未设置名称")}
+                <span className="block text-xs text-muted-foreground">{row.subject}</span>
+              </span>
               {selected.writesEnabled && <Button size="sm" variant="outline" disabled={saving}
-                onClick={() => setAccount({ subject: row.subject, displayName: row.userName || row.subject })}>{t("管理权限")}</Button>}
+                onClick={() => setAccount({ subject: row.subject, displayName: row.displayName || row.subject })}>{t("管理权限")}</Button>}
             </li>)}
           </ul>}
           {view === "operations" && operations.data && <ul className="divide-y">
@@ -156,8 +159,8 @@ export default function ApplicationAdminsPage() {
             {searchResult.data?.total === 0 && <p>{t("没有匹配的账号")}</p>}
             {searchResult.data && <ul className="flex flex-wrap gap-2">
               {searchResult.data.items.map(user => <li key={user.id}>
-                <Button variant="outline" size="sm" disabled={saving} onClick={() => setAccount({ subject: user.id, displayName: user.userName })}>
-                  {user.userName}
+                <Button variant="outline" size="sm" disabled={saving} onClick={() => setAccount({ subject: user.id, displayName: user.displayName || user.id })}>
+                  {user.displayName ? `${user.displayName} · ${user.id}` : user.id}
                 </Button>
               </li>)}
             </ul>}

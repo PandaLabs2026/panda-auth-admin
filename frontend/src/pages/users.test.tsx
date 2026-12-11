@@ -7,17 +7,16 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import UsersPage from "./users"
 import type { UserDetail, UserSummary } from "@/lib/api"
 
-const summary = (id: string, userName: string): UserSummary => ({
+const summary = (id: string, displayName: string): UserSummary => ({
   id,
-  userName,
-  email: `${userName}@example.com`,
-  nickname: null,
+  displayName,
+  email: `${displayName}@example.com`,
   status: 0,
   createdAt: "2026-01-01T00:00:00Z",
 })
 
-const detail = (id: string, userName: string): UserDetail => ({
-  ...summary(id, userName),
+const detail = (id: string, displayName: string): UserDetail => ({
+  ...summary(id, displayName),
   emailConfirmed: true,
   roles: [],
   lockoutEnd: null,
@@ -47,11 +46,11 @@ describe("UsersPage detail ordering", () => {
 
     vi.stubGlobal("fetch", vi.fn((path: string) => {
       if (path === "/admin/api/session") return Promise.resolve(json({ subject: "admin-1", name: null, email: null, nickname: null, roles: ["admin"] }))
-      if (path.startsWith("/admin/api/users?")) return Promise.resolve(json(list))
+      if (path.startsWith("/admin/api/v2/users?")) return Promise.resolve(json(list))
       // alice 的详情慢（先点开、后被 bob 抢占），claims 同挂起。
-      if (path === "/admin/api/users/u-1") return firstDetail
+      if (path === "/admin/api/v2/users/u-1") return firstDetail
       if (path === "/admin/api/users/u-1/claims") return firstClaims
-      if (path === "/admin/api/users/u-2") return Promise.resolve(json(detail("u-2", "bob")))
+      if (path === "/admin/api/v2/users/u-2") return Promise.resolve(json(detail("u-2", "bob")))
       if (path === "/admin/api/users/u-2/claims") return Promise.resolve(json([]))
       return Promise.reject(new Error(`unexpected request: ${path}`))
     }))
@@ -79,8 +78,8 @@ describe("UsersPage revoke tokens", () => {
   it("confirms via AlertDialog then calls revoke-tokens", async () => {
     // 注意:getSession 的模块级缓存使本文件第二个测试复用第一个测试的会话响应。
     const fetchMock = vi.fn((path: string) => {
-      if (path.startsWith("/admin/api/users?")) return Promise.resolve(json(list))
-      if (path === "/admin/api/users/u-1") return Promise.resolve(json(detail("u-1", "alice")))
+      if (path.startsWith("/admin/api/v2/users?")) return Promise.resolve(json(list))
+      if (path === "/admin/api/v2/users/u-1") return Promise.resolve(json(detail("u-1", "alice")))
       if (path === "/admin/api/users/u-1/claims") return Promise.resolve(json([]))
       if (path === "/admin/api/antiforgery") return Promise.resolve(json({ token: "csrf-token" }))
       if (path === "/admin/api/users/u-1/revoke-tokens") return Promise.resolve(json(detail("u-1", "alice")))
@@ -105,6 +104,98 @@ describe("UsersPage revoke tokens", () => {
   })
 })
 
+describe("UsersPage email activation", () => {
+  it("creates an account with an email and omits legacy credentials", async () => {
+    const writes: unknown[] = []
+    vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
+      if (path === "/admin/api/session") return json({ subject: "admin-1", roles: ["admin"] })
+      if (path.startsWith("/admin/api/v2/users?")) return json(list)
+      if (path.endsWith("/antiforgery")) return json({ token: "csrf-token" })
+      if (path === "/admin/api/v2/users" && init?.method === "POST") {
+        writes.push(JSON.parse(String(init.body)))
+        return json({ id: "u-invited", email: "invited@example.test", password: null })
+      }
+      if (path === "/admin/api/v2/users/u-invited") return json(detail("u-invited", "invited"))
+      if (path.endsWith("/claims") || path.endsWith("/sessions")) return json([])
+      return new Response(null, { status: 404 })
+    }))
+    const user = userEvent.setup()
+    render(<Providers><UsersPage /></Providers>)
+
+    await user.click(await screen.findByRole("button", { name: "新建用户" }))
+    expect(screen.queryByLabelText("用户名 *")).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("初始密码")).not.toBeInTheDocument()
+    await user.type(screen.getByLabelText("激活邮箱"), "invited@example.test")
+    await user.click(screen.getByRole("button", { name: /^创建$/ }))
+    await waitFor(() => expect(writes).toEqual([{
+      email: "invited@example.test", displayName: null,
+    }]))
+  })
+})
+
+describe("UsersPage assisted email recovery", () => {
+  it("sends the new address to the selected account without using the profile PATCH", async () => {
+    const writes: { path: string; body: unknown }[] = []
+    vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
+      if (path === "/admin/api/session") return json({ subject: "admin-1", roles: ["admin"] })
+      if (path.startsWith("/admin/api/v2/users?")) return json(list)
+      if (path === "/admin/api/v2/users/u-1") return json(detail("u-1", "alice"))
+      if (path.endsWith("/claims") || path.endsWith("/sessions")) return json([])
+      if (path.endsWith("/antiforgery")) return json({ token: "csrf-token" })
+      if (init?.method === "POST" || init?.method === "PATCH") {
+        writes.push({ path, body: JSON.parse(String(init.body)) })
+        return new Response(null, { status: 204 })
+      }
+      return new Response(null, { status: 404 })
+    }))
+    const user = userEvent.setup()
+    render(<Providers><UsersPage /></Providers>)
+
+    await user.click(await screen.findByText("alice"))
+    await user.click(await screen.findByRole("button", { name: "发起邮箱恢复" }))
+    const dialog = within(await screen.findByRole("dialog", { name: "发起邮箱恢复" }))
+    expect(dialog.getByRole("button", { name: "发送恢复令牌" })).toBeDisabled()
+    await user.type(dialog.getByLabelText("新邮箱"), "replacement@example.test")
+    await user.click(dialog.getByRole("button", { name: "发送恢复令牌" }))
+    await waitFor(() => expect(writes).toEqual([{
+      path: "/admin/api/users/u-1/email-recovery", body: { newEmail: "replacement@example.test" },
+    }]))
+  })
+})
+
+describe("UsersPage deactivate", () => {
+  it("requires the manually entered account ID and submits that exact value", async () => {
+    const writes: unknown[] = []
+    vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
+      if (path === "/admin/api/session") return json({ subject: "admin-1", roles: ["admin"] })
+      if (path.startsWith("/admin/api/v2/users?")) return json(list)
+      if (path === "/admin/api/v2/users/u-1") return json(detail("u-1", "alice"))
+      if (path.endsWith("/claims") || path.endsWith("/sessions")) return json([])
+      if (path.endsWith("/antiforgery")) return json({ token: "csrf-token" })
+      if (path === "/admin/api/v2/users/u-1/deactivate") {
+        writes.push(JSON.parse(String(init?.body)))
+        return new Response(null, { status: 204 })
+      }
+      return new Response(null, { status: 404 })
+    }))
+
+    const user = userEvent.setup()
+    render(<Providers><UsersPage /></Providers>)
+    await user.click(await screen.findByText("alice"))
+    await user.click(await screen.findByRole("button", { name: "注销账号" }))
+
+    const dialog = within(await screen.findByRole("dialog", { name: "注销账号 alice？" }))
+    const confirmation = dialog.getByRole("textbox")
+    const submit = dialog.getByRole("button", { name: "注销账号" })
+    await user.type(confirmation, "alice")
+    expect(submit).toBeDisabled()
+    await user.clear(confirmation)
+    await user.type(confirmation, "u-1")
+    await user.click(submit)
+    await waitFor(() => expect(writes).toEqual([{ confirmUserId: "u-1" }]))
+  })
+})
+
 describe("Oasis operator assignment", () => {
   const label = "授予 Oasis 管理员访问权限"
   function setup(subject = "u-1", eligible = true) {
@@ -114,8 +205,8 @@ describe("Oasis operator assignment", () => {
       const user = { ...detail("u-1", "alice"), roles }
       if (path === "/admin/api/session") return json({ subject, name: null, email: null, nickname: null,
         roles: ["admin"], portalHomeUrl: null, canAssignOasisOperator: eligible })
-      if (path.startsWith("/admin/api/users?")) return json(list)
-      if (path === "/admin/api/users/u-1") return json(user)
+      if (path.startsWith("/admin/api/v2/users?")) return json(list)
+      if (path === "/admin/api/v2/users/u-1") return json(user)
       if (path.endsWith("/claims") || path.endsWith("/sessions")) return json([])
       if (path.endsWith("/antiforgery")) return json({ token: "csrf-token" })
       if (path === "/admin/api/users/u-1/roles" && init?.method === "PUT") {
@@ -164,18 +255,18 @@ describe("Oasis operator assignment", () => {
 describe("UsersPage sorting", () => {
   it("writes whitelist sort params into the list request", async () => {
     const fetchMock = vi.fn((path: string) => {
-      if (path.startsWith("/admin/api/users?")) return Promise.resolve(json(list))
+      if (path.startsWith("/admin/api/v2/users?")) return Promise.resolve(json(list))
       return Promise.reject(new Error(`unexpected request: ${path}`))
     })
     vi.stubGlobal("fetch", fetchMock)
     const user = userEvent.setup()
 
     render(<Providers><UsersPage /></Providers>)
-    await user.click(await screen.findByRole("button", { name: /用户名/ }))
+    await user.click(await screen.findByRole("button", { name: /显示名/ }))
     await screen.findByText("alice")
 
     // #31:排序进服务端参数(sort/dir 进 URL 由路由层保证)。
-    const listPath = fetchMock.mock.calls.map(([p]) => String(p)).find((p) => p.includes("orderBy=userName"))
+    const listPath = fetchMock.mock.calls.map(([p]) => String(p)).find((p) => p.includes("orderBy=displayName"))
     expect(listPath).toContain("order=asc")
   })
 })
@@ -183,8 +274,8 @@ describe("UsersPage sorting", () => {
 describe("UsersPage sessions panel", () => {
   it("renders valid sessions from the read-only view", async () => {
     vi.stubGlobal("fetch", vi.fn((path: string) => {
-      if (path.startsWith("/admin/api/users?")) return Promise.resolve(json(list))
-      if (path === "/admin/api/users/u-1") return Promise.resolve(json(detail("u-1", "alice")))
+      if (path.startsWith("/admin/api/v2/users?")) return Promise.resolve(json(list))
+      if (path === "/admin/api/v2/users/u-1") return Promise.resolve(json(detail("u-1", "alice")))
       if (path === "/admin/api/users/u-1/claims") return Promise.resolve(json([]))
       if (path === "/admin/api/users/u-1/sessions") {
         return Promise.resolve(json([
@@ -210,7 +301,7 @@ describe("UsersPage long identifiers", () => {
     const longList = { items: [summary(longId, longId)], total: 1, page: 1, pageSize: 20 }
     vi.stubGlobal("fetch", vi.fn((path: string) => {
       if (path === "/admin/api/session") return Promise.resolve(json({ subject: "admin-1", name: null, email: null, nickname: null, roles: ["admin"] }))
-      if (path.startsWith("/admin/api/users?")) return Promise.resolve(json(longList))
+      if (path.startsWith("/admin/api/v2/users?")) return Promise.resolve(json(longList))
       return Promise.reject(new Error(`unexpected request: ${path}`))
     }))
 
@@ -234,8 +325,8 @@ describe("UsersPage claim delete busy guard", () => {
     let claims = userClaims
     const fetchMock = vi.fn((path: string, options?: RequestInit) => {
       if (path === "/admin/api/antiforgery") return Promise.resolve(json({ token: "csrf-token" }))
-      if (path.startsWith("/admin/api/users?")) return Promise.resolve(json(list))
-      if (path === "/admin/api/users/u-1") return Promise.resolve(json(detail("u-1", "alice")))
+      if (path.startsWith("/admin/api/v2/users?")) return Promise.resolve(json(list))
+      if (path === "/admin/api/v2/users/u-1") return Promise.resolve(json(detail("u-1", "alice")))
       if (path === "/admin/api/users/u-1/sessions") return Promise.resolve(json([]))
       if (path === "/admin/api/users/u-1/claims" && options?.method === "POST") {
         claims = [...claims, { id: 3, userId: "u-1", claimType: "panda:c", claimValue: "v3", scope: "api" }]
@@ -273,8 +364,8 @@ describe("UsersPage claim delete busy guard", () => {
     let claims = userClaims
     const fetchMock = vi.fn((path: string, options?: RequestInit) => {
       if (path === "/admin/api/antiforgery") return Promise.resolve(json({ token: "csrf-token" }))
-      if (path.startsWith("/admin/api/users?")) return Promise.resolve(json(list))
-      if (path === "/admin/api/users/u-1") return Promise.resolve(json(detail("u-1", "alice")))
+      if (path.startsWith("/admin/api/v2/users?")) return Promise.resolve(json(list))
+      if (path === "/admin/api/v2/users/u-1") return Promise.resolve(json(detail("u-1", "alice")))
       if (path === "/admin/api/users/u-1/sessions") return Promise.resolve(json([]))
       if (path === "/admin/api/users/u-1/claims/1" && options?.method === "DELETE") {
         claims = claims.filter((claim) => claim.id !== 1)
@@ -313,8 +404,8 @@ it("rebases edited fields after a stale write without sending the old display na
   const user = userEvent.setup()
   vi.stubGlobal("fetch", vi.fn(async (path: string, options?: RequestInit) => {
     if (path === "/admin/api/session") return json({ subject: "admin-1", name: null, email: null, nickname: null, roles: ["admin"], portalHomeUrl: null })
-    if (path.startsWith("/admin/api/users?")) return json(list)
-    if (path === "/admin/api/users/u-1") return Response.json(
+    if (path.startsWith("/admin/api/v2/users?")) return json(list)
+    if (path === "/admin/api/v2/users/u-1") return Response.json(
       { ...detail("u-1", "alice"), displayName: attempts.length ? "Me updated" : "Original" },
       { headers: { ETag: attempts.length ? '"new"' : '"old"' } },
     )
@@ -347,8 +438,8 @@ describe("tenant application administrator access", () => {
 
   function setup(registrationStatus: number) {
     const fetchMock = vi.fn(async (path: string) => {
-      if (path.startsWith("/admin/api/users?")) return json(list)
-      if (path === "/admin/api/users/u-1") return json(detail("u-1", "alice"))
+      if (path.startsWith("/admin/api/v2/users?")) return json(list)
+      if (path === "/admin/api/v2/users/u-1") return json(detail("u-1", "alice"))
       if (path.endsWith("/claims") || path.endsWith("/sessions")) return json([])
       if (path === applicationsPath) return registrationStatus === 200
         ? json([{ instanceKey: "t0000-oasis", displayName: "Oasis Admin" }])

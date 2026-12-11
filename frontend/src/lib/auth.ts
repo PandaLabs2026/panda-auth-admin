@@ -25,7 +25,6 @@ export interface Session {
   accountEntryUrl?: string | null
   /** BFF 原始会话字段透传（应用扩展）：subject 供页面自检（防自我误操作），portalHomeUrl 供返回门户。 */
   subject?: string
-  nickname?: string | null
   canAssignOasisOperator?: boolean
   portalHomeUrl?: string | null
 }
@@ -33,28 +32,20 @@ export interface Session {
 /** BFF 会话契约（lib/api.ts Session；camelCase，对应 PandaAuthAdminApi.cs）。 */
 type BffSession = {
   subject: string
-  name: string | null
   email: string | null
   displayName?: string | null
-  nickname: string | null
   roles: string[]
   canAssignOasisOperator?: boolean
   portalHomeUrl: string | null
 }
 
-/** 仅在旧 BFF 缺少 displayName 属性时使用旧声明。 */
 function toSession(raw: BffSession): Session {
   return {
-    displayName: raw.displayName === undefined
-      ? [raw.nickname, raw.name].map(value => value?.trim()).find(value => value
-            && value !== raw.subject && value.toLowerCase() !== raw.email?.trim().toLowerCase()
-            && !/^[^\s@]+@[^\s@]+$/.test(value)) ?? ""
-      : raw.displayName?.trim() || "",
+    displayName: raw.displayName?.trim() || "",
     email: raw.email ?? undefined,
     roles: raw.roles,
     accountEntryUrl: "/me",
     subject: raw.subject,
-    nickname: raw.nickname,
     canAssignOasisOperator: raw.canAssignOasisOperator === true,
     portalHomeUrl: raw.portalHomeUrl,
   }
@@ -88,7 +79,7 @@ export const sessionApi = {
         const value = raw as Record<string, unknown>
         if (typeof value.subject !== "string" || !value.subject.trim() ||
             !Array.isArray(value.roles) || !value.roles.every(role => typeof role === "string") ||
-            ["name", "email", "nickname", "portalHomeUrl"].some(key =>
+            ["email", "portalHomeUrl"].some(key =>
               value[key] !== null && typeof value[key] !== "string") ||
             (value.displayName !== undefined && value.displayName !== null && typeof value.displayName !== "string"))
           throw new Error("会话服务返回了无效响应。")

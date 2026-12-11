@@ -258,12 +258,12 @@ export type MfaCapability = { totpBound: boolean; mfaSatisfied: boolean }
 /** 契约类型（与 panda-auth-share 的 PandaAuthAdminApi.cs 对应，camelCase JSON）。 */
 export type PageResult<T> = { items: T[]; total: number; page: number; pageSize: number }
 
+export const usersV2Path = "/admin/api/v2/users"
+
 export type UserSummary = {
   id: string
-  userName: string
   email: string | null
-  displayName?: string | null
-  nickname: string | null
+  displayName: string | null
   status: number
   createdAt: string
 }
@@ -313,15 +313,7 @@ export type ClientDetail = ClientSummary & {
 
 export type ClientOptions = { permissionGroups: { group: string; options: string[] }[] }
 
-export type CreateUserRequest = {
-  userName: string
-  email?: string | null
-  displayName?: string | null
-  password?: string | null
-  grantAdminRole: boolean
-}
-
-export type CreateUserResponse = { id: string; userName: string; email: string | null; password: string | null }
+export type CreateUserResponse = { id: string; email: string }
 
 /** 角色全量替换：roles 即目标用户的完整角色集合。 */
 export type UserRolesRequest = { roles: string[] }
@@ -329,7 +321,7 @@ export type UserRolesRequest = { roles: string[] }
 /** 资料编辑 PUT 全量语义：每个字段携带最终值，null 即清空。 */
 export type UserProfileRequest = { email?: string | null; displayName?: string | null }
 
-export type DeactivateRequest = { confirmUserName: string }
+export type DeactivateRequest = { confirmUserId: string }
 
 export type LoginLogEntry = {
   id: number
