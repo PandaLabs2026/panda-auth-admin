@@ -196,15 +196,15 @@ describe("UsersPage deactivate", () => {
   })
 })
 
-describe("Oasis operator assignment", () => {
+describe("Designated role actions", () => {
   const label = "授予 Oasis 管理员访问权限"
-  function setup(subject = "u-1", eligible = true) {
-    let roles = ["admin"]
+  function setup(subject = "u-1", eligible = true, cloud = false, initial = ["admin"]) {
+    let roles = initial
     const writes: RequestInit[] = []
     vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
       const user = { ...detail("u-1", "alice"), roles }
       if (path === "/admin/api/session") return json({ subject, name: null, email: null, nickname: null,
-        roles: ["admin"], portalHomeUrl: null, canAssignOasisOperator: eligible })
+        roles: ["admin"], portalHomeUrl: null, canAssignOasisOperator: eligible, canManageCloudAdmin: cloud })
       if (path.startsWith("/admin/api/v2/users?")) return json(list)
       if (path === "/admin/api/v2/users/u-1") return json(user)
       if (path.endsWith("/claims") || path.endsWith("/sessions")) return json([])
@@ -224,6 +224,40 @@ describe("Oasis operator assignment", () => {
     render(<Providers session="fetch" initialEntries={["/?user=u-1"]}><UsersPage /></Providers>)
     return { writes, addRole: (role: string) => { roles = [...roles, role] } }
   }
+
+  it.each([["u-2", true], ["u-1", false]] as const)("hides cloud access for %s with eligibility %s", async (subject, cloud) => {
+    setup(subject, true, cloud)
+    await screen.findByText("admin")
+    expect(screen.queryByRole("button", { name: "授予云平台管理员" })).not.toBeInTheDocument()
+  })
+
+  it("aborts cloud-admin changes when roles change during MFA", async () => {
+    const { writes, addRole } = setup("u-1", false, true)
+    const user = userEvent.setup()
+    const name = "授予云平台管理员"
+    await user.click(await screen.findByRole("button", { name }))
+    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name }))
+    await waitFor(() => expect(currentGrant()?.targetId).toBe("u-1"))
+    addRole("support")
+    act(() => resolveGrant("test-grant"))
+    await screen.findByText("账号或角色已变化，请重新确认。")
+    expect(writes).toHaveLength(1)
+  })
+
+  it.each([false, true])("changes only cloud-admin after MFA (revoke %s)", async revoke => {
+    const before = ["admin", "support"]
+    const after = [...before, "cloud-admin"]
+    const { writes } = setup("u-1", false, true, revoke ? after : before)
+    const name = revoke ? "撤销云平台管理员" : "授予云平台管理员"
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name }))
+    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name }))
+    await waitFor(() => expect(currentGrant()?.targetId).toBe("u-1"))
+    expect(JSON.parse(String(writes[0].body)).roles).toEqual(revoke ? before : after)
+    act(() => resolveGrant("test-grant"))
+    await waitFor(() => expect(writes).toHaveLength(2))
+    expect(JSON.parse(String(writes[1].body)).roles).toEqual(revoke ? before : after)
+  })
 
   it.each([["u-2", true], ["u-1", false]])("hides the action for subject %s with eligibility %s", async (subject, eligible) => {
     setup(subject, eligible)

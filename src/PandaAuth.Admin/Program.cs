@@ -554,7 +554,9 @@ app.MapGet("/admin/api/session", async (HttpContext context, AdminApiProxy proxy
         ["email"] = context.User.FindFirst(Claims.Email)?.Value,
         ["roles"] = context.User.FindAll(Claims.Role).Select(claim => claim.Value).ToArray(),
         ["portalHomeUrl"] = portalHomeUrl,
-        ["canAssignOasisOperator"] = AdminSessionIdentity.CanAssignOasisOperator(
+        ["canManageCloudAdmin"] = AdminSessionIdentity.IsDesignatedPlatformSubject(
+            issuer, context.Request.Host.Host, subject, app.Configuration["Auth:CloudAdminSubject"]),
+        ["canAssignOasisOperator"] = AdminSessionIdentity.IsDesignatedPlatformSubject(
             issuer, context.Request.Host.Host, subject, app.Configuration["Auth:OasisAdminOperatorSubject"]),
     };
     if (displayName.ValueKind != System.Text.Json.JsonValueKind.Undefined) response["displayName"] = displayName;
