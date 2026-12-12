@@ -51,6 +51,7 @@ import { useI18n } from "@/lib/i18n"
 import { useOneTimeValue } from "@/hooks/use-one-time-value"
 
 const ADMIN_ROLE = "admin"
+const CLOUD_ROLE = "cloud-admin"
 const OASIS_OPERATOR_ROLE = "oasis-admin-operator"
 
 type CreateDraft = { email: string; displayName: string }
@@ -442,27 +443,33 @@ export default function UsersPage() {
     }
   }
 
-  async function confirmAssignOasisOperator(user: UserDetail) {
-    const path = `/admin/api/users/${encodeURIComponent(user.id)}`
+  async function confirmRoleChange(user: UserDetail, role: typeof CLOUD_ROLE | typeof OASIS_OPERATOR_ROLE) {
+    const cloud = role === CLOUD_ROLE
+    const eligible = cloud ? me?.canManageCloudAdmin : me?.canAssignOasisOperator
+    const revoke = cloud && user.roles.includes(CLOUD_ROLE)
+    const id = encodeURIComponent(user.id)
     const readRoles = async () => {
-      const current = await apiGet<UserDetail>(`${usersV2Path}/${encodeURIComponent(user.id)}`)
-      if (!me?.canAssignOasisOperator || current.id !== me.subject || current.id !== user.id ||
-          current.status !== 0 || !current.roles.includes(ADMIN_ROLE)) {
+      const current = await apiGet<UserDetail>(`${usersV2Path}/${id}`)
+      if (!eligible || current.id !== me?.subject || current.id !== user.id || current.status !== 0 ||
+          !current.roles.includes(ADMIN_ROLE)) {
         throw new Error(t("账号或角色已变化，请重新确认。"))
       }
       return current.roles
     }
     try {
       const original = await readRoles()
-      if (!original.includes(OASIS_OPERATOR_ROLE)) {
-        const verifyRoles = async () => {
-          const latest = await readRoles()
-          if (latest.length !== original.length || !latest.every(role => original.includes(role))) {
-            throw new Error(t("账号或角色已变化，请重新确认。"))
-          }
-        }
-        await apiSend<UserDetail>("PUT", `${path}/roles`, { roles: [...original, OASIS_OPERATOR_ROLE] }, undefined, verifyRoles)
+      if (original.includes(role) !== revoke) {
+        await refreshAfterMutation(user.id)
+        return
       }
+      const verifyRoles = async () => {
+        const latest = await readRoles()
+        if (latest.length !== original.length || !latest.every(item => original.includes(item))) {
+          throw new Error(t("账号或角色已变化，请重新确认。"))
+        }
+      }
+      const roles = revoke ? original.filter(item => item !== role) : [...original, role]
+      await apiSend<UserDetail>("PUT", `/admin/api/users/${id}/roles`, { roles }, undefined, verifyRoles)
       await refreshAfterMutation(user.id)
     } catch (cause) {
       throw toUserMessage(cause)
@@ -771,6 +778,19 @@ export default function UsersPage() {
                   ) : (
                     <span>{t("无角色")}</span>
                   )}
+                  {me?.canManageCloudAdmin && detail.id === me.subject && detail.status === 0 &&
+                    detail.roles.includes(ADMIN_ROLE) && (
+                    <ConfirmAction
+                      trigger={<Button variant="outline" size="sm">
+                        {detail.roles.includes(CLOUD_ROLE) ? t("撤销云平台管理员") : t("授予云平台管理员")}
+                      </Button>}
+                      title={detail.roles.includes(CLOUD_ROLE) ? t("撤销自己的 cloud-admin 角色？") : t("为自己添加 cloud-admin 角色？")}
+                      description={t("该角色用于云资源与配置管理。身份验证通过并变更后，全部令牌将失效，请重新登录。")}
+                      confirmLabel={detail.roles.includes(CLOUD_ROLE) ? t("撤销云平台管理员") : t("授予云平台管理员")}
+                      successMessage={t("角色已更新")}
+                      onConfirm={() => confirmRoleChange(detail, CLOUD_ROLE)}
+                    />
+                  )}
                   {me?.canAssignOasisOperator && detail.id === me.subject && detail.status === 0 &&
                     detail.roles.includes(ADMIN_ROLE) && !detail.roles.includes(OASIS_OPERATOR_ROLE) && (
                     <ConfirmAction
@@ -779,7 +799,7 @@ export default function UsersPage() {
                       description={t("确认后需要完成身份验证。角色变更将吊销此账号的全部令牌。")}
                       confirmLabel={t("授予 Oasis 管理员访问权限")}
                       successMessage={t("角色已更新")}
-                      onConfirm={() => confirmAssignOasisOperator(detail)}
+                      onConfirm={() => confirmRoleChange(detail, OASIS_OPERATOR_ROLE)}
                     />
                   )}
                   {/* 自降级被 server 硬门禁拒绝；已注销（终态）账号拒绝一切变更——两种情况都不展示按钮。 */}

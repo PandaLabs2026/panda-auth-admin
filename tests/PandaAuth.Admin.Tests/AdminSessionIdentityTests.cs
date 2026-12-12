@@ -20,10 +20,10 @@ public class AdminSessionIdentityTests
     [InlineData("https://t0000-auth.s001.pandacloud.cc/", "auth.pandacloud.cc", "operator", "operator", false)]
     [InlineData("https://auth.pandacloud.cc/", "auth.pandacloud.cc", "other", "operator", false)]
     [InlineData("https://auth.pandacloud.cc/", "auth.pandacloud.cc", "", null, false)]
-    public void OasisOperatorEntryRequiresPlatformAndDesignatedSubject(
+    public void RoleEntryRequiresPlatformAndDesignatedSubject(
         string issuer, string host, string subject, string? configuredSubject, bool expected)
     {
-        Assert.Equal(expected, AdminSessionIdentity.CanAssignOasisOperator(
+        Assert.Equal(expected, AdminSessionIdentity.IsDesignatedPlatformSubject(
             new Uri(issuer), host, subject, configuredSubject));
     }
 
