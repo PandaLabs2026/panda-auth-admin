@@ -21,7 +21,7 @@ describe("DashboardPage", () => {
           subject: "sub-1",
           name: "Alice Admin",
           email: "alice@example.com",
-          nickname: "管理员甲",
+          displayName: "管理员甲",
           roles: ["admin"],
           portalHomeUrl: null,
         }))
@@ -34,7 +34,7 @@ describe("DashboardPage", () => {
     // 会话不预填:由 fetch 桩应答 /admin/api/session,驱动真实 useSession 生命周期。
     render(<Providers session="fetch"><DashboardPage /></Providers>)
 
-    // 身份卡来自统一会话查询(displayName 三级回退 name → nickname → subject)。
+    // 身份卡显示会话接口返回的 displayName。
     expect(await screen.findByText("管理员甲")).toBeInTheDocument()
     expect(screen.getByText("alice@example.com")).toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledWith("/admin/api/session", expect.anything())
