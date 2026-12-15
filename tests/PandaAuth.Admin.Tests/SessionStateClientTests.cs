@@ -57,6 +57,39 @@ public class SessionStateClientTests
         await client.RevokeLoginAsync(sid, default);
         Assert.Contains(PandaAuth.Shared.PandaAuthSessionApi.SsoRevoke, paths);
     }
+    [Fact]
+    public async Task TokenUsesConfiguredIssuerButSessionCallsStayInternal()
+    {
+        var targets = new List<Uri>();
+        var client = Create(new StubHandler(request =>
+        {
+            targets.Add(request.RequestUri!);
+            return Task.FromResult(request.RequestUri!.AbsolutePath == "/connect/token"
+                ? Json("{\"access_token\":\"m2m\",\"expires_in\":300}")
+                : Json("{\"revoked\":false}"));
+        }));
+
+        Assert.False(await client.IsRevokedAsync("sid", default));
+        await client.RevokeAsync("sid", default);
+        Assert.Equal(new Uri("https://issuer.example/connect/token"), targets[0]);
+        Assert.Equal(new Uri("http://server/session-state/v1/check"), targets[1]);
+        Assert.Equal(new Uri("http://server/session-state/v1/revoke"), targets[2]);
+    }
+
+    [Fact]
+    public async Task FailedTokenRequestStopsBeforeSessionCheck()
+    {
+        var calls = 0;
+        var client = Create(new StubHandler(request =>
+        {
+            calls++;
+            Assert.Equal("/connect/token", request.RequestUri!.AbsolutePath);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest));
+        }));
+        await Assert.ThrowsAsync<HttpRequestException>(() => client.IsRevokedAsync("sid", default));
+        Assert.Equal(1, calls);
+    }
+
     private static SessionStateClient Create(HttpMessageHandler handler)
     {
         var http = new HttpClient(handler) { BaseAddress = new Uri("http://server/") };
@@ -64,7 +97,7 @@ public class SessionStateClientTests
         {
             ["Auth:SessionState:ClientSecret"] = "test-secret",
         }).Build();
-        return new SessionStateClient(http, config);
+        return new SessionStateClient(http, config, new Uri("https://issuer.example/"));
     }
 
     private static HttpResponseMessage Json(string value) => new(HttpStatusCode.OK)
