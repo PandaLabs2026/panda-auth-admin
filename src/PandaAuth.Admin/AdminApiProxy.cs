@@ -33,9 +33,9 @@ public sealed class AdminApiProxy(
 {
     /// <summary>Validate the underlying IDP credentials before exposing a local session profile.</summary>
     internal async Task<(IResult? Failure, JsonElement DisplayName)> ValidateSessionAsync(
-        string subject, CancellationToken cancellationToken)
+        Uri issuer, string subject, CancellationToken cancellationToken)
     {
-        var result = await ForwardAsync(PandaAuthEndpoints.Userinfo, HttpMethod.Get, cancellationToken: cancellationToken);
+        var result = await ForwardAsync(new Uri(issuer, PandaAuthEndpoints.Userinfo).AbsoluteUri, HttpMethod.Get, cancellationToken: cancellationToken);
         if (result is UpstreamResult { StatusCode: StatusCodes.Status200OK } userinfo)
         {
             try

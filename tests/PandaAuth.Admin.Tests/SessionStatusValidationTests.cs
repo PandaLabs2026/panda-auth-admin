@@ -38,7 +38,7 @@ public sealed class SessionStatusValidationTests
             builder.UseEnvironment("Development");
             builder.UseSetting("Auth:ClientSecret", "fixture-secret");
             builder.UseSetting("Auth:Issuer", "https://idp.example.invalid/");
-            builder.UseSetting("Auth:IdpInternalBaseAddress", "https://idp.example.invalid/");
+            builder.UseSetting("Auth:IdpInternalBaseAddress", "http://127.0.0.1:5200/");
             builder.UseSetting("Auth:PortalHomeUrl", "https://legacy.example.invalid/");
             if (appHomeUrl is not null)
                 builder.UseSetting("Auth:AppHomeUrl", appHomeUrl);
@@ -93,7 +93,7 @@ public sealed class SessionStatusValidationTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Assert.Equal(PandaAuthEndpoints.Userinfo, request.RequestUri!.AbsolutePath);
+            Assert.Equal(new Uri("https://idp.example.invalid/connect/userinfo"), request.RequestUri);
             Assert.Equal("fixture-access", request.Headers.Authorization?.Parameter);
             called();
             return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
