@@ -13,7 +13,7 @@ public interface IAdminSessionState
     Task RevokeLoginAsync(string sessionId, CancellationToken cancellationToken);
 }
 
-public sealed class SessionStateClient(HttpClient http, IConfiguration configuration) : IAdminSessionState
+public sealed class SessionStateClient(HttpClient http, IConfiguration configuration, Uri issuer) : IAdminSessionState
 {
     private readonly SemaphoreSlim _tokenLock = new(1, 1);
     private string? _token;
@@ -79,7 +79,7 @@ public sealed class SessionStateClient(HttpClient http, IConfiguration configura
                 ["client_secret"] = secret,
                 ["scope"] = PandaAuthSessionApi.Scope,
             });
-            using var response = await http.PostAsync(PandaAuthEndpoints.Token, form, cancellationToken);
+            using var response = await http.PostAsync(new Uri(issuer, PandaAuthEndpoints.Token), form, cancellationToken);
             response.EnsureSuccessStatusCode();
             using var payload = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
             _token = payload.RootElement.GetProperty("access_token").GetString()

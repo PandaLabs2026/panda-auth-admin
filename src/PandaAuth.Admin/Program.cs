@@ -218,10 +218,10 @@ builder.Services.AddHttpClient("session-state", client =>
 {
     client.BaseAddress = new Uri(idpInternalBase);
     client.Timeout = TimeSpan.FromSeconds(5);
-});
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 builder.Services.AddSingleton<IAdminSessionState>(services => new SessionStateClient(
     services.GetRequiredService<IHttpClientFactory>().CreateClient("session-state"),
-    services.GetRequiredService<IConfiguration>()));
+    services.GetRequiredService<IConfiguration>(), issuer));
 // 会话刷新接缝：生产实现包装 OpenIddict 客户端；单测经该接口桩刷新链路
 //（OpenIddictClientService 的刷新方法非虚，具体类无法继承重写）。
 builder.Services.AddSingleton<IAdminSessionRefresher, OpenIddictAdminSessionRefresher>();
