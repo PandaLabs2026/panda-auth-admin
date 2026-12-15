@@ -229,7 +229,7 @@ builder.Services.AddHttpClient<AdminApiProxy>(client =>
 {
     client.BaseAddress = new Uri(idpInternalBase);
     client.Timeout = TimeSpan.FromSeconds(30);
-});
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 
 // 管理后台 BFF：OIDC 客户端（授权码 + PKCE + 刷新令牌），由 panda-auth-server 的 Seeder 预置 admin-web。
 builder.Services.AddOpenIddict()
@@ -545,7 +545,7 @@ app.MapGet("/admin/api/session", async (HttpContext context, AdminApiProxy proxy
     if (!context.User.HasClaim(Claims.Role, PandaAuthRoles.Admin)) return Results.StatusCode(403);
     context.Response.Headers.CacheControl = "no-store";
     var subject = context.User.FindFirst(Claims.Subject)?.Value ?? string.Empty;
-    var (failure, displayName) = await proxy.ValidateSessionAsync(subject, context.RequestAborted);
+    var (failure, displayName) = await proxy.ValidateSessionAsync(issuer, subject, context.RequestAborted);
     if (failure is not null) return failure;
 
     var response = new Dictionary<string, object?>
