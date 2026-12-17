@@ -45,6 +45,7 @@ LABEL cc.pandalabs.auth.schema-floor="online-signing-v1"
 RUN apt-get update \
     && apt-get install -y --no-install-recommends --only-upgrade \
         libc6=2.39-0ubuntu8.13 libc-bin=2.39-0ubuntu8.13 \
+        login=1:4.13+dfsg1-4ubuntu3.4 passwd=1:4.13+dfsg1-4ubuntu3.4 \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
